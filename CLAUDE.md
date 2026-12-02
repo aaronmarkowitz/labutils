@@ -60,6 +60,9 @@ Interpreters and envs on **worker1**:
 - **BURT snapshots** `/opt/rtcds/yqg/y1/target/y1dmd/y1dmdepics/burt/`
 - Filter-module switch states: read the `_SWSTR` channel for human-readable form
   (e.g. `caget Y1:DMD-LASER_CTLX_SWSTR`).
+- **Cross-axis feedback is possible:** the model can route one particle axis (e.g. PARTICLE_X)
+  into another axis's actuator (off-diagonal, non-reciprocal feedback; confirmed by Alma
+  2026-11-16). The reachable cross-axis stiffness has not been measured: ask before assuming one.
 
 ## auxioc: Y1:AUX soft IOC
 
