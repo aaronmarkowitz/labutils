@@ -47,7 +47,8 @@ class _Api:
         obs.obs_frontend_recording_stop()
 
     def adhoc_active(self):
-        return adhoc.other_obs_recording(os.getpid())
+        return adhoc.other_obs_recording(
+            os.getpid(), own_record_dir=os.path.expanduser(_state["settings"].get("record_dir", "")))
 
     def log(self, msg):
         _log(msg)

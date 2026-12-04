@@ -8,13 +8,13 @@ chunks and pruned to a size cap and a free-disk floor.
 
 | Piece | What it does |
 |---|---|
-| `run_monitor_obs.sh` | Starts a **second, separate OBS instance**: `XDG_CONFIG_HOME=~/.config/obs-monitor obs --multi --profile Monitor --collection Monitor --minimize-to-tray`. The everyday OBS (`~/.config/obs-studio`) is untouched, so its replay buffer and hotkeys keep working. |
+| `run_monitor_obs.sh` | Starts a **second, separate OBS instance**: `XDG_CONFIG_HOME=~/.config/obs-monitor obs --multi --profile Monitor --collection Monitor ` (window left visible: GNOME may have no tray to restore it from). The everyday OBS (`~/.config/obs-studio`) is untouched, so its replay buffer and hotkeys keep working. |
 | `install.py` | Writes that instance's config (profile, scene collection with the script attached, global.ini) and creates `~/Videos/monitor/` with the pruner marker `.obs-monitor-dir`. `--dry-run` renders to a temp dir. Refuses the everyday config dir, refuses to overwrite without `--force`, refuses while the monitor OBS runs. |
 | `obs_monitor_script.py` | The OBS script. Overlay text from `obsmon.reader` once a second; recording driven by `obsmon.controller`. Buttons: *Pause monitor*, *Resume monitor now* (Tools → Scripts). |
 | `obsmon/channels.py` | Channel list + overlay formatting + liveness rules (read its docstring). |
 | `obsmon/reader.py` | Background thread, read-only `pyepics` gets every 2 s. Never writes a PV. |
 | `obsmon/controller.py` | Chunking, disk-floor stop, yielding to ad hoc recordings, auto-resume. |
-| `obsmon/adhoc.py` | Detects another OBS recording (its `obs-ffmpeg-mux` child holding the file). |
+| `obsmon/adhoc.py` | Detects another OBS recording: an `obs-ffmpeg-mux` helper that neither descends from this OBS (it is started through `sh -c`) nor writes into the monitor's folder. |
 | `obsmon/prune.py` | Deletes oldest `monitor_YYYY-MM-DD_hh-mm-ss.mkv` only, only in a dir with the marker, never the newest or anything < 2 min old. `--dry-run`, `--self-test`. |
 
 Overlay text from a live read-only sweep on 2026-12-04 (OBS not involved):
@@ -56,6 +56,13 @@ Budget estimate (not yet measured): ≤ 200 + 32 kbit/s → ≤ 2.5 GB/day upper
 ## Tests
 
 ```
-cd OBS-Monitor && ~/.conda/envs/obs-monitoring/bin/python -m pytest -q     # 36 tests, -m control = negative controls
+cd OBS-Monitor && ~/.conda/envs/obs-monitoring/bin/python -m pytest -q     # 39 tests; -m control selects the 19 negative controls
 ~/.conda/envs/obs-monitoring/bin/python -m obsmon.prune --self-test
 ```
+
+## Limitations
+
+- No alerting: if the monitor stops (disk floor, crash, logged-out session) nothing notifies anyone;
+  it shows only in the monitor OBS's Script Log and as a gap in `~/Videos/monitor/`.
+- The installed scene collection points at the script by absolute path in this checkout; re-run
+  `install.py --force` after moving or merging the code.

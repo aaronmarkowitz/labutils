@@ -156,7 +156,6 @@ SceneCollectionFile=Monitor
 
 [BasicWindow]
 SysTrayEnabled=true
-SysTrayWhenStarted=true
 PreviewEnabled=false
 """
 
