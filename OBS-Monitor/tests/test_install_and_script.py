@@ -168,3 +168,36 @@ def test_obs_script_wiring(tmp_path, monkeypatch):
     finally:
         s.script_unload()
     assert fake.timers == [] and s._state["reader"] is None
+
+
+def test_stop_file_stops_recording_and_holds(tmp_path, monkeypatch):
+    fake = FakeObsModule()
+    monkeypatch.setitem(sys.modules, "obspython", fake)
+    epics_stub = types.ModuleType("epics")
+    epics_stub.__version__ = "stub"
+    epics_stub.PV = lambda name, **kw: types.SimpleNamespace(connected=False, disconnect=lambda: None)
+    epics_stub.ca = types.SimpleNamespace(use_initial_context=lambda: None)
+    monkeypatch.setitem(sys.modules, "epics", epics_stub)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    sys.modules.pop("obs_monitor_script", None)
+    import obs_monitor_script as s
+    settings = {}
+    s.script_defaults(settings)
+    rec = tmp_path / "rec"; rec.mkdir(); (rec / prune.MARKER).touch()
+    settings.update(record_dir=str(rec), floor_gb=1, auto_resume_minutes=1)
+    s.script_load(settings)
+    try:
+        fake.events[0](fake.OBS_FRONTEND_EVENT_FINISHED_LOADING)
+        fake.timers[0]()
+        assert fake.calls == ["start"]
+        fake.recording = True
+        fake.events[0](fake.OBS_FRONTEND_EVENT_RECORDING_STARTED)
+        (tmp_path / "obsmon-stop").touch()
+        fake.timers[0]()
+        assert fake.calls[-1] == "stop" and s._state["ctl"].state == "PAUSED"
+        fake.recording = False
+        s._state["ctl"].paused_at = 0          # would auto-resume now if the hold were not applied
+        fake.timers[0]()
+        assert fake.calls.count("start") == 1  # held while the stop file exists
+    finally:
+        s.script_unload()

@@ -26,6 +26,12 @@ for _p in (_SITE, _HERE):
 import obspython as obs  # noqa: E402
 from obsmon import adhoc, channels, controller, prune  # noqa: E402
 
+# A stop request file makes the script stop recording, so `stop_monitor_obs.sh` can then close OBS
+# without OBS 26's unconditional "Exit OBS? ... recordings will be shut down" prompt (it has no
+# setting to disable it). While the file exists the controller stays PAUSED (auto-resume held off).
+STOP_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config/obs-monitor")),
+                         "obsmon-stop")
+
 _state = {"reader": None, "ctl": None, "loaded_at": None, "frontend_ready": False,
           "settings": {}, "last_text": None, "warned_source": False, "last_refresh": 0.0}
 
@@ -140,6 +146,11 @@ def script_load(settings):
                             yield_to_adhoc=s["yield_to_adhoc"])
     _state["ctl"] = controller.Controller(_Api(), cfg, enabled=s["enabled"])
     _state["loaded_at"] = time.time()
+    if os.path.exists(STOP_FILE):           # stale request from a stop that never completed
+        try:
+            os.remove(STOP_FILE)
+        except OSError:
+            pass
     try:
         import epics
         from obsmon import reader
@@ -196,6 +207,11 @@ def _tick():
     if ctl is not None and not _state["frontend_ready"] and now - _state["loaded_at"] > 5.0:
         _state["frontend_ready"] = True
         ctl.on_loaded(now)
+    if ctl is not None and _state["frontend_ready"] and os.path.exists(STOP_FILE):
+        if ctl.state != controller.PAUSED:
+            _log("[obsmon] stop requested ({}): stopping recording".format(STOP_FILE))
+            ctl.request_pause(now)
+        ctl.paused_at = now                 # hold auto-resume while the request stands
     if ctl is not None and _state["frontend_ready"]:
         try:
             ctl.tick(now)

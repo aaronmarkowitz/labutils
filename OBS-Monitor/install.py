@@ -213,6 +213,21 @@ def render(root, record_dir, windows, monitors, chunk_minutes=30, capture="scree
     }
 
 
+def monitor_pid(root):
+    """pid of the obs process whose XDG_CONFIG_HOME is `root`, else None."""
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open("/proc/{}/cmdline".format(pid), "rb") as f:
+                if os.path.basename(f.read().split(b"\0")[0]) != b"obs":
+                    continue
+            with open("/proc/{}/environ".format(pid), "rb") as f:
+                if ("XDG_CONFIG_HOME=" + root).encode() in f.read().split(b"\0"):
+                    return int(pid)
+        except OSError:
+            continue
+    return None
+
+
 def monitor_instance_running(root):
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:

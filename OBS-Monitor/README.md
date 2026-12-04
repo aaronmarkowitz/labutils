@@ -9,6 +9,7 @@ chunks and pruned to a size cap and a free-disk floor.
 | Piece | What it does |
 |---|---|
 | `run_monitor_obs.sh` | Starts a **second, separate OBS instance**: `XDG_CONFIG_HOME=~/.config/obs-monitor obs --multi --profile Monitor --collection Monitor ` (window left visible: GNOME may have no tray to restore it from). The everyday OBS (`~/.config/obs-studio`) is untouched, so its replay buffer and hotkeys keep working. |
+| `stop_monitor_obs.sh` | Stops the monitor without OBS 26's "Exit OBS?" prompt (which it always shows while recording): asks the script to stop recording via a stop file, waits for the recording to close, then closes OBS. |
 | `install.py` | Writes that instance's config (profile, scene collection with the script attached, global.ini) and creates `~/Videos/monitor/` with the pruner marker `.obs-monitor-dir`. `--dry-run` renders to a temp dir. Refuses the everyday config dir, refuses to overwrite without `--force`, refuses while the monitor OBS runs. |
 | `obs_monitor_script.py` | The OBS script. Overlay text from `obsmon.reader` once a second; recording driven by `obsmon.controller`. Buttons: *Pause monitor*, *Resume monitor now* (Tools → Scripts). |
 | `obsmon/channels.py` | Channel list + overlay formatting + liveness rules (read its docstring). |
