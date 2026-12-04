@@ -12,12 +12,12 @@ Liveness rules (why they differ per group)
 * UV laser (Y1:AUX-UVD_*): run_teem_laser.py writes UVD_UPTIME (service uptime, s);
   measured 2026-12-04 it advances by 60 every 60 s. Liveness = UVD_UPTIME changed
   within UV_STALE_S.
-* Trap lasers (Y1:DMD-LASER_PO{X,Z}_INMON): rtcds front-end records, timestamped by
+* Trap lasers (Y1:DMD-LASER_PO{X,Z}_OUT16): rtcds front-end records, timestamped by
   the front end itself, so record age is a real freshness test (LASER_STALE_S).
 * Setpoints and calibrations (ISS_*_SETPOINT_MW, ISS_*_CAL) change only on write;
   their timestamps can be weeks old. They are judged by connection only.
 
-Laser power is shown as PO{X,Z}_INMON / ISS_{X,Z}_CAL, the same conversion
+Laser power is shown as PO{X,Z}_OUT16 / ISS_{X,Z}_CAL, the same conversion
 scripts/engage_intensity_servo_x.sh uses (cal factor in counts per mW).
 
 Intensity-servo state (rule taken from scripts/{engage,disengage}_intensity_servo_{x,z}.sh):
@@ -49,8 +49,10 @@ CHANNELS: Dict[str, tuple] = {
     # Pump status (TURBO_PUMP_*, BACKING_PUMP_*, SYSTEM_STATUS) is not shown: it disagreed with the
     # TurboLab page (EPICS "Off 0 rpm" vs page 1200 Hz, 19.2 W on 2026-12-04); Alma: show the TurboLab
     # window for the pumps instead. Pressures agree with the page and stay.
-    "pox":            (DMD + "LASER_POX_INMON", False),
-    "poz":            (DMD + "LASER_POZ_INMON", False),
+    # POX/POZ filter-module OUTPUT (what the ISS servo compares to -CAL x P_set, and what the engage
+    # scripts read), not INMON: a dark-offset subtracted in the POX/POZ filter shows up here.
+    "pox":            (DMD + "LASER_POX_OUT16", False),
+    "poz":            (DMD + "LASER_POZ_OUT16", False),
     "x_cal":          (AUX + "ISS_X_CAL", False),
     "z_cal":          (AUX + "ISS_Z_CAL", False),
     "x_set":          (AUX + "ISS_X_SETPOINT_MW", False),
@@ -69,7 +71,7 @@ for _a in ("x", "z"):
 
 VAC_POLLER_SCRIPT = "run_leybold_turbolab.py"   # matched against argv[1] of a python process
 UV_STALE_S = 150.0      # UVD_UPTIME is rewritten every 60 s (measured); 2.5 periods = stale
-LASER_STALE_S = 30.0    # front-end INMON records update at 16 Hz
+LASER_STALE_S = 30.0    # front-end OUT16 records update at 16 Hz
 
 RAIL_FRAC = 0.98
 TRACK_REL = 0.20        # fraction of the setpoint
@@ -128,7 +130,7 @@ def fmt(snap: Snapshot, key: str, spec: str = "{}", unit: str = "", alarms: bool
 
 
 def laser_power(snap: Snapshot, axis: str, now: float) -> str:
-    """'0.012 mW (set 0.001)' from PO<axis>_INMON / ISS_<axis>_CAL."""
+    """'0.012 mW (set 0.001)' from PO<axis>_OUT16 / ISS_<axis>_CAL."""
     pd, cal, sp = _get(snap, "po" + axis), _get(snap, axis + "_cal"), _get(snap, axis + "_set")
     if not (pd.connected and cal.connected) or pd.value is None or cal.value is None:
         p = "n/c"

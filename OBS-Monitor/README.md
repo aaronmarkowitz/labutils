@@ -30,7 +30,7 @@ Pump status (turbo/backing/system) is deliberately not on the overlay: the EPICS
 the TurboLab page, so the TurboLab window crop in the band is the record for the pumps. After 10 s off
 setpoint a servo line gains `NOT TRACKING x<P/P_set>`; `RAILED` when the servo output is at its limit.
 
-Laser power = `Y1:DMD-LASER_PO{X,Z}_INMON / Y1:AUX-ISS_{X,Z}_CAL` (counts / counts-per-mW, as in
+Laser power = `Y1:DMD-LASER_PO{X,Z}_OUT16 / Y1:AUX-ISS_{X,Z}_CAL` (counts / counts-per-mW, as in
 `scripts/engage_intensity_servo_x.sh`); `set` = `ISS_{X,Z}_SETPOINT_MW`. Flags that replace or follow
 values: `n/c` (not connected), `STALE`, `VACUUM POLLER DOWN - values frozen`, `UV SERVICE STALE`,
 `READER STALLED`, and EPICS alarms as `[STATUS SEVERITY]`.
