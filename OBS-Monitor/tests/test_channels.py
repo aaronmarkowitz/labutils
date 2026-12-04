@@ -8,9 +8,7 @@ NOW = 1_796_400_000.0
 def healthy(**over):
     r = {
         "chamber": Reading(True, 4e-05, NOW - 1), "foreline": Reading(True, 1.1, NOW - 1),
-        "inlet": Reading(True, 1000.0, NOW - 1), "turbo_rpm": Reading(True, 0.0, NOW - 1, 2, 5),
-        "turbo_status": Reading(True, "Off", NOW - 1, 1, 7), "backing_status": Reading(True, "Off", NOW - 1, 1, 7),
-        "system_status": Reading(True, "Off", NOW - 1, 1, 7),   # live values carry STATE MINOR
+        "inlet": Reading(True, 1000.0, NOW - 1),
         "pox": Reading(True, 30.0, NOW - 0.1), "poz": Reading(True, 1050.0, NOW - 0.1),
         "x_cal": Reading(True, 2558.5, NOW - 1e6), "z_cal": Reading(True, 19723.9, NOW - 1e6),
         "x_set": Reading(True, 0.001, NOW - 1e6), "z_set": Reading(True, 0.02, NOW - 1e6),
@@ -35,13 +33,13 @@ def snap(readings=None, poller=True, uv_changed=NOW - 5):
 def test_healthy_text_values_and_width():
     t = format_overlay(snap(), NOW)
     lines = t.split("\n")
-    assert len(lines) == 6
+    assert len(lines) == 5
     assert "chamber 4.0e-05" in lines[1] and "foreline 1.1e+00" in lines[1]
-    assert "0 rpm [LOLO MAJOR]" in lines[2]
+    assert not any(w in t for w in ("Turbo", "Backing", "System", "rpm"))   # pump status removed
     # 30 counts / 2558.5 counts/mW = 0.0117 mW; 1050 / 19723.9 = 0.0532 mW
-    assert lines[3] == "Laser X 0.012 mW (set 0.001)  servo ON"
-    assert lines[4] == "Laser Z 0.053 mW (set 0.020)  servo ON"
-    assert "UV OFF [UDF INVALID]" in lines[5] and "STALE" not in t and "DOWN" not in t
+    assert lines[2] == "Laser X 0.012 mW (set 0.001)  servo ON"
+    assert lines[3] == "Laser Z 0.053 mW (set 0.020)  servo ON"
+    assert "UV OFF [UDF INVALID]" in lines[4] and "STALE" not in t and "DOWN" not in t
     assert max(len(l) for l in lines) <= 72
 
 
@@ -54,8 +52,8 @@ def test_dead_vacuum_poller_is_flagged():
 def test_old_laser_inmon_is_stale_but_old_setpoint_is_not():
     r = healthy(pox=Reading(True, 30.0, NOW - LASER_STALE_S - 1))
     lines = format_overlay(snap(r), NOW).split("\n")
-    assert lines[3].startswith("Laser X STALE (set 0.001)")
-    assert "Z 0.053 mW" in lines[4]   # the weeks-old cal/setpoint timestamps do not make Z stale
+    assert lines[2].startswith("Laser X STALE (set 0.001)")
+    assert "Z 0.053 mW" in lines[3]   # the weeks-old cal/setpoint timestamps do not make Z stale
 
 
 @pytest.mark.control
@@ -114,7 +112,7 @@ def _flag_snap(since, **over):
 def test_live_state_flags_both_axes_after_hold_time():
     s = _flag_snap({"x": NOW - TRACK_HOLD_S - 1, "z": NOW - TRACK_HOLD_S - 1})
     lines = format_overlay(s, NOW).split("\n")
-    assert lines[3].endswith("servo ON  NOT TRACKING x12") and lines[4].endswith("servo ON  NOT TRACKING x2.7")
+    assert lines[2].endswith("servo ON  NOT TRACKING x12") and lines[3].endswith("servo ON  NOT TRACKING x2.7")
     assert max(len(l) for l in lines) <= 72
 
 

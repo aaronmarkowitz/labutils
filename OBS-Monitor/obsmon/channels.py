@@ -46,10 +46,9 @@ CHANNELS: Dict[str, tuple] = {
     "chamber":        (AUX + "CHAMBER_PRESSURE", False),
     "foreline":       (AUX + "FORELINE_PRESSURE", False),
     "inlet":          (AUX + "INLET_PRESSURE", False),
-    "turbo_rpm":      (AUX + "TURBO_PUMP_SPEED", False),
-    "turbo_status":   (AUX + "TURBO_PUMP_STATUS", True),
-    "backing_status": (AUX + "BACKING_PUMP_STATUS", True),
-    "system_status":  (AUX + "SYSTEM_STATUS", True),
+    # Pump status (TURBO_PUMP_*, BACKING_PUMP_*, SYSTEM_STATUS) is not shown: it disagreed with the
+    # TurboLab page (EPICS "Off 0 rpm" vs page 1200 Hz, 19.2 W on 2026-12-04); Alma: show the TurboLab
+    # window for the pumps instead. Pressures agree with the page and stay.
     "pox":            (DMD + "LASER_POX_INMON", False),
     "poz":            (DMD + "LASER_POZ_INMON", False),
     "x_cal":          (AUX + "ISS_X_CAL", False),
@@ -207,7 +206,7 @@ def servo_flags(snap: Snapshot, axis: str, now: float) -> str:
 
 
 def format_overlay(snap: Snapshot, now: Optional[float] = None) -> str:
-    """Six lines, each <= ~70 characters so they stay legible at 640x360 output."""
+    """Five lines, each <= ~70 characters."""
     now = time.time() if now is None else now
     clock = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(now))
     if snap.sampled_at == 0:
@@ -223,10 +222,6 @@ def format_overlay(snap: Snapshot, now: Optional[float] = None) -> str:
     line1 = "{}  {}".format(clock, vac_head)
     line2 = "P chamber {}  foreline {}  inlet {} mbar".format(
         fmt(snap, "chamber", "{:.1e}"), fmt(snap, "foreline", "{:.1e}"), fmt(snap, "inlet", "{:.1e}"))
-    line3 = "Turbo {} {}  Backing {}  System {}".format(
-        # pump status enums carry a STATE alarm whenever a pump is off; the word says it already
-        fmt(snap, "turbo_status", alarms=False), fmt(snap, "turbo_rpm", "{:.0f}", " rpm"),
-        fmt(snap, "backing_status", alarms=False), fmt(snap, "system_status", alarms=False))
     line4x = "Laser X {}  {}{}".format(laser_power(snap, "x", now), servo_state(snap, "x"), servo_flags(snap, "x", now))
     line4z = "Laser Z {}  {}{}".format(laser_power(snap, "z", now), servo_state(snap, "z"), servo_flags(snap, "z", now))
 
@@ -235,4 +230,4 @@ def format_overlay(snap: Snapshot, now: Optional[float] = None) -> str:
     line5 = "UV {}  emitting {}".format(fmt(snap, "uv_state"), fmt(snap, "uv_emitting"))
     if uv_stale:
         line5 += "  UV SERVICE STALE"
-    return "\n".join([line1, line2, line3, line4x, line4z, line5])
+    return "\n".join([line1, line2, line4x, line4z, line5])

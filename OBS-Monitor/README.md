@@ -20,12 +20,15 @@ chunks and pruned to a size cap and a free-disk floor.
 Overlay text from a live read-only sweep on 2026-12-04 (OBS not involved):
 
 ```
-2026-12-04 11:28:32 EST  Vacuum
+2026-12-04 17:08:17 EST  Vacuum
 P chamber 4.0e-05  foreline 1.1e+00  inlet 1.0e+03 mbar
-Turbo Off 0 rpm [LOLO MAJOR]  Backing Off  System Off
-Laser X 0.012 mW (set 0.001)  Z 0.054 mW (set 0.020)
+Laser X 0.012 mW (set 0.001)  servo ON
+Laser Z 0.053 mW (set 0.020)  servo ON
 UV OFF [UDF INVALID]  emitting OFF
 ```
+Pump status (turbo/backing/system) is deliberately not on the overlay: the EPICS values disagreed with
+the TurboLab page, so the TurboLab window crop in the band is the record for the pumps. After 10 s off
+setpoint a servo line gains `NOT TRACKING x<P/P_set>`; `RAILED` when the servo output is at its limit.
 
 Laser power = `Y1:DMD-LASER_PO{X,Z}_INMON / Y1:AUX-ISS_{X,Z}_CAL` (counts / counts-per-mW, as in
 `scripts/engage_intensity_servo_x.sh`); `set` = `ISS_{X,Z}_SETPOINT_MW`. Flags that replace or follow
