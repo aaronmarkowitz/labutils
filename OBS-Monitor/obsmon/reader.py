@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Dict, Optional
 
-from .channels import CHANNELS, VAC_POLLER_SCRIPT, Reading, Snapshot
+from .channels import CHANNELS, VAC_POLLER_SCRIPT, Reading, Snapshot, tracking_ratio
 
 
 def process_running(script_name: str, proc_root: str = "/proc") -> bool:
@@ -45,6 +45,7 @@ class ChannelReader(threading.Thread):
         self._lock = threading.Lock()
         self._pvs = {}
         self._last_uptime = None
+        self._off_since = {"x": None, "z": None}
         self._snap = Snapshot(readings={}, vac_poller_alive=None, uv_uptime_changed_at=None,
                               reader_started_at=clock(), sampled_at=0.0)
 
@@ -84,10 +85,16 @@ class ChannelReader(threading.Thread):
             if self._last_uptime is not None and up.value != self._last_uptime:
                 changed_at = now
             self._last_uptime = up.value
+        for axis in self._off_since:
+            if tracking_ratio(readings, axis) is None:
+                self._off_since[axis] = None
+            elif self._off_since[axis] is None:
+                self._off_since[axis] = now
         alive = process_running(VAC_POLLER_SCRIPT, self._proc_root)
         with self._lock:
             self._snap = Snapshot(readings=readings, vac_poller_alive=alive,
                                   uv_uptime_changed_at=changed_at,
+                                  off_setpoint_since=dict(self._off_since),
                                   reader_started_at=self._snap.reader_started_at,
                                   sampled_at=now)
 

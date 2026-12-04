@@ -12,7 +12,8 @@ import install
 from obsmon import prune
 
 # geometry read live on worker1, 2026-12-04 (xwininfo absolute position, xrandr --listmonitors)
-WINDOWS = {"camera": (0, 23, 1920, 1057), "pump": (1920, 27, 1920, 1053)}
+WINDOWS = {"camera": (0, 23, 1920, 1057, "46137350\r\nDual Camera Fast (200 fps) — dualcam_fast\r\ndualcam_fast.py"),
+           "pump": (1920, 27, 1920, 1053, "98566285\r\nTURBOLAB WebControl — Mozilla Firefox\r\nNavigator")}
 MONITORS = [(0, 1920, 0, 1920, 1080), (1, 0, 0, 1920, 1080)]   # 0: DP-2 right, 1: HDMI-1 left
 
 
@@ -26,6 +27,13 @@ def test_screen_crops_match_window_geometry():
     pump = install.screen_crop(WINDOWS["pump"], MONITORS, install.PUMP_INNER)
     # same region as the everyday scene's window crop: x 500..1420 and y 527..930 on DP-2
     assert pump == {"screen": 0, "cut_left": 500, "cut_top": 527, "cut_right": 500, "cut_bot": 150}
+
+
+def test_window_capture_mode_uses_xcomposite(tmp_path):
+    scene = json.loads(install.render(str(tmp_path), "/r", WINDOWS, MONITORS, capture="window")[
+        os.path.join(str(tmp_path), "obs-studio", "basic", "scenes", "Monitor.json")])
+    cam = [x for x in scene["sources"] if x["name"] == "Camera"][0]
+    assert cam["id"] == "xcomposite_input" and cam["settings"]["capture_window"].startswith("46137350\r\n")
 
 
 @pytest.mark.control
@@ -59,7 +67,22 @@ def test_scene_collection_wires_script_and_overlay(tmp_path):
     assert {i["name"] for i in items} == names - {"Monitor"}
     assert "DesktopAudioDevice1" not in scene             # no audio capture in the monitor
     enc = json.loads([t for p, t in files.items() if p.endswith("recordEncoder.json")][0])
-    assert enc["rate_control"] == "VBR" and enc["bitrate"] <= 300
+    assert enc["rate_control"] == "VBR" and enc["bitrate"] <= 1000
+
+
+def test_layout_records_camera_gui_one_to_one(tmp_path):
+    files = rendered(tmp_path)
+    ini = [t for p, t in files.items() if p.endswith("basic.ini")][0]
+    assert "OutputCX=1920" in ini and "OutputCY=1350" in ini and "BaseCY=1350" in ini
+    scene = json.loads([t for p, t in files.items() if p.endswith("Monitor.json")][0])
+    items = {i["name"]: i for i in [x for x in scene["sources"] if x["name"] == "Monitor"][0]["settings"]["items"]}
+    assert items["Camera"]["scale"] == {"x": 1.0, "y": 1.0}
+    # TurboLab crop (920x403 px) fits the band under the GUI and stays on the canvas
+    pump = items["Pump"]
+    assert pump["pos"]["y"] + 403 * pump["scale"]["y"] <= 1350
+    assert pump["pos"]["x"] + 920 * pump["scale"]["x"] <= 1920
+    # overlay text (6 lines at 38 px, ~45 px each) ends inside the canvas
+    assert items["Status overlay"]["pos"]["y"] + 6 * 45 <= 1350
 
 
 @pytest.mark.control
@@ -100,6 +123,8 @@ class FakeObsModule(types.ModuleType):
     def obs_get_source_by_name(self, n): return n if n == "Status overlay" else None
     def obs_source_update(self, src, data): self.text = data["text"]
     def obs_source_release(self, s): pass
+    def obs_source_get_id(self, s): return "text_ft2_source"
+    def obs_source_get_settings(self, s): return {}
     # frontend
     def obs_frontend_add_event_callback(self, cb): self.events.append(cb)
     def obs_frontend_recording_active(self): return self.recording
@@ -131,7 +156,7 @@ def test_obs_script_wiring(tmp_path, monkeypatch):
     (rec / prune.MARKER).touch()
     settings["record_dir"] = str(rec)
     settings["floor_gb"] = 1
-    assert len(s.script_properties()) == 10
+    assert len(s.script_properties()) == 11
     s.script_load(settings)
     try:
         assert len(fake.timers) == 1 and len(fake.events) == 1

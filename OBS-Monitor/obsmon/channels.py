@@ -26,6 +26,13 @@ Intensity-servo state (rule taken from scripts/{engage,disengage}_intensity_serv
   OFF      SWITCH<a>_1_1 == 0 (modulator back on the particle path; disengage step 3)
   RAMPING  0 < SWITCH<a>_1_1 < 1 (the SWITCH matrix is mid-ramp)
   PARTIAL  switch routed but another condition fails; the failing ones are named
+
+Servo health flags (Alma 2026-12-04; no EPICS channel reports whether a trap-laser controller is
+powered, so these are stand-ins that cannot tell "controller off" from "beam blocked" or from a
+calibration error):
+  RAILED        |CTL<a>_OUTPUT| >= RAIL_FRAC * CTL<a>_LIMIT
+  NOT TRACKING  servo ON and |P - P_set| > max(TRACK_REL * P_set, TRACK_ABS_MW) continuously
+                for TRACK_HOLD_S; shown with the ratio P / P_set
 """
 from dataclasses import dataclass
 from typing import Dict, Optional
@@ -59,10 +66,16 @@ for _a in ("x", "z"):
     CHANNELS[_a + "_gain"] = (DMD + "LASER_CTL{}_GAIN".format(_A), False)
     CHANNELS[_a + "_limit"] = (DMD + "LASER_CTL{}_LIMIT".format(_A), False)
     CHANNELS[_a + "_swstr"] = (DMD + "LASER_CTL{}_SWSTR".format(_A), True)
+    CHANNELS[_a + "_output"] = (DMD + "LASER_CTL{}_OUTPUT".format(_A), False)
 
 VAC_POLLER_SCRIPT = "run_leybold_turbolab.py"   # matched against argv[1] of a python process
 UV_STALE_S = 150.0      # UVD_UPTIME is rewritten every 60 s (measured); 2.5 periods = stale
 LASER_STALE_S = 30.0    # front-end INMON records update at 16 Hz
+
+RAIL_FRAC = 0.98
+TRACK_REL = 0.20        # fraction of the setpoint
+TRACK_ABS_MW = 0.002    # floor, mW: setpoints near the photodiode background are not judged finer
+TRACK_HOLD_S = 10.0
 
 SEVERITY = {0: "", 1: "MINOR", 2: "MAJOR", 3: "INVALID"}
 # EPICS alarm status codes (epicsAlarmCondition)
@@ -88,6 +101,9 @@ class Snapshot:
     uv_uptime_changed_at: Optional[float]  # wall time the UVD_UPTIME value last changed
     reader_started_at: float
     sampled_at: float                      # wall time of the last completed sweep (0 = none yet)
+    # axis -> wall time tracking_ratio() first went bad in the current run (None = tracking / unknown);
+    # maintained by the reader, default empty so older callers keep working
+    off_setpoint_since: Dict[str, Optional[float]] = None
 
 
 def alarm_tag(r: Reading) -> str:
@@ -152,6 +168,44 @@ def servo_state(snap: Snapshot, axis: str) -> str:
     return "servo ON" if not fails else "servo PARTIAL: " + ", ".join(fails)
 
 
+def _num(r: Reading):
+    if not r.connected or r.value is None:
+        return None
+    try:
+        return float(r.value)
+    except (TypeError, ValueError):
+        return None
+
+
+def tracking_ratio(readings: Dict[str, Reading], axis: str) -> Optional[float]:
+    """P / P_set if the servo is ON and P is outside tolerance, else None (in tolerance or unknown)."""
+    snap = Snapshot(readings=readings, vac_poller_alive=None, uv_uptime_changed_at=None,
+                    reader_started_at=0.0, sampled_at=0.0)
+    if servo_state(snap, axis) != "servo ON":
+        return None
+    pd = _num(readings.get("po" + axis) or Reading())
+    cal = _num(readings.get(axis + "_cal") or Reading())
+    sp = _num(readings.get(axis + "_set") or Reading())
+    if pd is None or cal in (None, 0.0) or sp is None:
+        return None
+    p = pd / cal
+    if abs(p - sp) <= max(TRACK_REL * abs(sp), TRACK_ABS_MW):
+        return None
+    return p / sp if sp else float("inf")
+
+
+def servo_flags(snap: Snapshot, axis: str, now: float) -> str:
+    flags = []
+    out, lim = _num(_get(snap, axis + "_output")), _num(_get(snap, axis + "_limit"))
+    if out is not None and lim and abs(out) >= RAIL_FRAC * abs(lim):
+        flags.append("RAILED")
+    since = (snap.off_setpoint_since or {}).get(axis)
+    ratio = tracking_ratio(snap.readings, axis)
+    if since is not None and ratio is not None and now - since >= TRACK_HOLD_S:
+        flags.append("NOT TRACKING x{:.2g}".format(ratio) if ratio != float("inf") else "NOT TRACKING")
+    return ("  " + " ".join(flags)) if flags else ""
+
+
 def format_overlay(snap: Snapshot, now: Optional[float] = None) -> str:
     """Six lines, each <= ~70 characters so they stay legible at 640x360 output."""
     now = time.time() if now is None else now
@@ -173,8 +227,8 @@ def format_overlay(snap: Snapshot, now: Optional[float] = None) -> str:
         # pump status enums carry a STATE alarm whenever a pump is off; the word says it already
         fmt(snap, "turbo_status", alarms=False), fmt(snap, "turbo_rpm", "{:.0f}", " rpm"),
         fmt(snap, "backing_status", alarms=False), fmt(snap, "system_status", alarms=False))
-    line4x = "Laser X {}  {}".format(laser_power(snap, "x", now), servo_state(snap, "x"))
-    line4z = "Laser Z {}  {}".format(laser_power(snap, "z", now), servo_state(snap, "z"))
+    line4x = "Laser X {}  {}{}".format(laser_power(snap, "x", now), servo_state(snap, "x"), servo_flags(snap, "x", now))
+    line4z = "Laser Z {}  {}{}".format(laser_power(snap, "z", now), servo_state(snap, "z"), servo_flags(snap, "z", now))
 
     uv_ref = snap.uv_uptime_changed_at or snap.reader_started_at
     uv_stale = now - uv_ref > UV_STALE_S

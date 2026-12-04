@@ -27,7 +27,14 @@ import obspython as obs  # noqa: E402
 from obsmon import adhoc, channels, controller, prune  # noqa: E402
 
 _state = {"reader": None, "ctl": None, "loaded_at": None, "frontend_ready": False,
-          "settings": {}, "last_text": None, "warned_source": False}
+          "settings": {}, "last_text": None, "warned_source": False, "last_refresh": 0.0}
+
+# Window captures (xcomposite_input) to re-read. Under this display's software OpenGL (llvmpipe)
+# OBS 26's window capture keeps a one-time copy of the window and refreshes it only when its
+# settings are re-applied (a focus change or resize does that implicitly). Re-applying the
+# unchanged settings every `refresh_window_s` keeps the copy current. (Window off-screen images
+# were verified live with xwd on 2026-12-04; the OBS-side mechanism is inferred.)
+WINDOW_SOURCES = ("Camera", "Pump")
 
 
 def _log(msg):
@@ -83,6 +90,7 @@ def script_defaults(settings):
     obs.obs_data_set_default_int(settings, "cap_gb", 20)
     obs.obs_data_set_default_int(settings, "floor_gb", 15)
     obs.obs_data_set_default_string(settings, "text_source", "Status overlay")
+    obs.obs_data_set_default_int(settings, "refresh_window_s", 1)
 
 
 def script_properties():
@@ -95,6 +103,7 @@ def script_properties():
     obs.obs_properties_add_int(p, "cap_gb", "Keep at most (GB)", 1, 400, 1)
     obs.obs_properties_add_int(p, "floor_gb", "Keep free on disk (GB)", 1, 400, 1)
     obs.obs_properties_add_text(p, "text_source", "Overlay text source", obs.OBS_TEXT_DEFAULT)
+    obs.obs_properties_add_int(p, "refresh_window_s", "Re-read window captures every (s, 0 = off)", 0, 60, 1)
     obs.obs_properties_add_button(p, "pause", "Pause monitor", _on_pause)
     obs.obs_properties_add_button(p, "resume", "Resume monitor now", _on_resume)
     return p
@@ -110,6 +119,7 @@ def script_update(settings):
         "cap_gb": obs.obs_data_get_int(settings, "cap_gb"),
         "floor_gb": obs.obs_data_get_int(settings, "floor_gb"),
         "text_source": obs.obs_data_get_string(settings, "text_source"),
+        "refresh_window_s": obs.obs_data_get_int(settings, "refresh_window_s"),
     }
     _state["settings"] = s
     ctl = _state["ctl"]
@@ -191,7 +201,24 @@ def _tick():
             ctl.tick(now)
         except Exception as e:
             _log("[obsmon] controller error {!r}".format(e))
+    _refresh_window_captures(now)
     _update_overlay(now)
+
+
+def _refresh_window_captures(now):
+    period = _state["settings"].get("refresh_window_s", 0)
+    if not period or now - _state["last_refresh"] < period:
+        return
+    _state["last_refresh"] = now
+    for name in WINDOW_SOURCES:
+        src = obs.obs_get_source_by_name(name)
+        if src is None:
+            continue
+        if obs.obs_source_get_id(src) == "xcomposite_input":
+            data = obs.obs_source_get_settings(src)
+            obs.obs_source_update(src, data)
+            obs.obs_data_release(data)
+        obs.obs_source_release(src)
 
 
 def _update_overlay(now):

@@ -33,9 +33,13 @@ DEFAULT_RECORD_DIR = os.path.join(HOME, "Videos", "monitor")
 MARKER = ".obs-monitor-dir"
 SCRIPT = os.path.join(HERE, "obs_monitor_script.py")
 
-CANVAS = (1920, 1080)
-CAMERA_SCALE = 0.75            # 1920x1057 GUI -> 1440x793, top-left
-OVERLAY_Y = 800                # text block under the camera image
+# Canvas = recorded size (no downscale), so the camera GUI is recorded pixel for pixel and its
+# settings text stays readable (Alma 2026-12-04: at 640x360 the settings were unreadable).
+CANVAS = (1920, 1350)
+CAMERA_SCALE = 1.0             # 1920x1057 GUI, 1:1, top-left
+BAND_Y = 1057                  # band under the GUI: overlay text left, TurboLab crop right
+OVERLAY_Y = BAND_Y + 10
+PUMP_SCALE = 0.68              # 920x403 crop -> 626x274, fits the 293 px band
 PUMP_INNER = (500, 500, 500, 150)   # left, top, right, bottom crop inside the TurboLab page, as in the everyday scene
 
 
@@ -49,7 +53,8 @@ def find_windows():
         if not m:
             continue
         title, inst, _cls, w, h, x, y = m.groups()
-        geom = (int(x), int(y), int(w), int(h))
+        wid = int(line.split()[0], 16)
+        geom = (int(x), int(y), int(w), int(h), "{}\r\n{}\r\n{}".format(wid, title, inst))
         if inst == "dualcam_fast.py" and title.startswith("Dual Camera") and int(w) > 400:
             found["camera"] = geom
         elif title.startswith("TURBOLAB WebControl"):
@@ -73,7 +78,7 @@ def find_monitors():
 def screen_crop(geom, monitors, inner=(0, 0, 0, 0)):
     """XSHM settings capturing window `geom` (x, y, w, h), further cropped by
     inner = (left, top, right, bottom) px inside the window."""
-    x, y, w, h = geom
+    x, y, w, h = geom[:4]
     for i, mx, my, mw, mh in monitors:
         if mx <= x < mx + mw and my <= y < my + mh:
             l, t, r, b = inner
@@ -99,24 +104,28 @@ def _item(i, name, x, y, sx=1.0, sy=None):
             "scale": {"x": sx, "y": sy if sy is not None else sx}, "scale_filter": "disable", "visible": True}
 
 
-def scene_collection(windows, monitors, record_dir, chunk_minutes=30):
+def scene_collection(windows, monitors, record_dir, chunk_minutes=30, capture="screen"):
     cam = screen_crop(windows["camera"], monitors)
     pump = screen_crop(windows["pump"], monitors, PUMP_INNER)
     pump_w = windows["pump"][2] - PUMP_INNER[0] - PUMP_INNER[2]          # 920 px
-    pump_scale = (CANVAS[0] - CANVAS[0] * CAMERA_SCALE) / pump_w          # fit the 480 px right column
+    pump_x = CANVAS[0] - pump_w * PUMP_SCALE - 10
     sources = [
         _source("color_source", "Overlay background",
-                {"color": 4278190080, "width": CANVAS[0], "height": CANVAS[1] - OVERLAY_Y + 7}),
-        _source("xshm_input", "Camera", dict(show_cursor=False, **cam)),
-        _source("xshm_input", "Pump", dict(show_cursor=False, **pump)),
+                {"color": 4278190080, "width": CANVAS[0], "height": CANVAS[1] - BAND_Y}),
+        _source("xshm_input", "Camera", dict(show_cursor=False, **cam)) if capture == "screen" else
+        _source("xcomposite_input", "Camera", {"capture_window": windows["camera"][4], "show_cursor": False}),
+        _source("xshm_input", "Pump", dict(show_cursor=False, **pump)) if capture == "screen" else
+        _source("xcomposite_input", "Pump", dict(capture_window=windows["pump"][4], show_cursor=False,
+                                                 cut_left=PUMP_INNER[0], cut_top=PUMP_INNER[1],
+                                                 cut_right=PUMP_INNER[2], cut_bot=PUMP_INNER[3])),
         _source("text_ft2_source", "Status overlay",
                 {"text": "starting...", "color1": 4294967295, "color2": 4294967295,
                  "outline": False, "drop_shadow": False,
                  "font": {"face": "DejaVu Sans Mono", "flags": 0, "size": 38, "style": "Book"}}),
     ]
-    items = [_item(1, "Overlay background", 0, OVERLAY_Y - 7),
+    items = [_item(1, "Overlay background", 0, BAND_Y),
              _item(2, "Camera", 0, 0, CAMERA_SCALE),
-             _item(3, "Pump", CANVAS[0] * CAMERA_SCALE, 0, pump_scale),
+             _item(3, "Pump", pump_x, BAND_Y + 10, PUMP_SCALE),
              _item(4, "Status overlay", 20, OVERLAY_Y)]
     sources.append(_source("scene", "Monitor", {"custom_size": False, "id_counter": len(items), "items": items}))
     return {
@@ -138,8 +147,8 @@ Name=Monitor
 [Video]
 BaseCX={cx}
 BaseCY={cy}
-OutputCX=640
-OutputCY=360
+OutputCX={cx}
+OutputCY={cy}
 FPSType=1
 FPSInt=2
 ScaleType=bicubic
@@ -166,8 +175,9 @@ Track1Bitrate=32
 
 
 # x264 "VBR" in obs-x264 = CRF capped by a VBV max rate of `bitrate` kbit/s, so a noisy
-# camera image cannot blow the budget: <= 200 kbit/s ~ 2.2 GB/day before audio.
-RECORD_ENCODER = {"rate_control": "VBR", "bitrate": 200, "crf": 30, "keyint_sec": 10,
+# camera image cannot blow the budget: <= 800 kbit/s ~ 8.6 GB/day worst case. Measured at
+# 640x360 with a 200 cap: ~22 kbit/s (0.24 GB/day); the full-size rate is measured in the trial.
+RECORD_ENCODER = {"rate_control": "VBR", "bitrate": 800, "crf": 30, "keyint_sec": 10,
                   "preset": "veryfast", "profile": "main", "tune": "", "x264opts": ""}
 
 GLOBAL_INI = """[General]
@@ -190,7 +200,7 @@ PreviewEnabled=false
 """
 
 
-def render(root, record_dir, windows, monitors, chunk_minutes=30):
+def render(root, record_dir, windows, monitors, chunk_minutes=30, capture="screen"):
     """Return {path: text} for every file of the install."""
     obs_dir = os.path.join(root, "obs-studio")
     return {
@@ -199,7 +209,7 @@ def render(root, record_dir, windows, monitors, chunk_minutes=30):
         os.path.join(obs_dir, "basic", "profiles", "Monitor", "recordEncoder.json"):
             json.dumps(RECORD_ENCODER, indent=4),
         os.path.join(obs_dir, "basic", "scenes", "Monitor.json"):
-            json.dumps(scene_collection(windows, monitors, record_dir, chunk_minutes), indent=4),
+            json.dumps(scene_collection(windows, monitors, record_dir, chunk_minutes, capture), indent=4),
     }
 
 
@@ -224,6 +234,9 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="render into a temp dir only")
     ap.add_argument("--force", action="store_true", help="overwrite (backing up) an existing install")
     ap.add_argument("--chunk-minutes", type=int, default=30, help="chunk length (the trial uses 5)")
+    ap.add_argument("--capture", choices=("screen", "window"), default="screen",
+                    help="screen = cropped XSHM (windows must stay uncovered); window = XComposite "
+                         "re-read every second by the script (windows may be covered, not minimised)")
     a = ap.parse_args(argv)
 
     root = os.path.abspath(os.path.expanduser(a.root))
@@ -233,14 +246,14 @@ def main(argv=None):
     for k in ("camera", "pump"):
         if k not in windows:
             sys.exit("refusing: {} window not found on screen (open it, then re-run)".format(k))
-        print("{:7s} window at x,y,w,h = {} -> {}".format(k, windows[k], screen_crop(windows[k], monitors,
+        print("{:7s} window at x,y,w,h = {} -> {}".format(k, windows[k][:4], screen_crop(windows[k], monitors,
               PUMP_INNER if k == "pump" else (0, 0, 0, 0))))
     if a.dry_run:
         root = tempfile.mkdtemp(prefix="obs-monitor-dryrun-")
     elif monitor_instance_running(root):
         sys.exit("refusing: the monitor OBS is running; quit it first (it rewrites its config on exit)")
 
-    files = render(root, a.record_dir, windows, monitors, a.chunk_minutes)
+    files = render(root, a.record_dir, windows, monitors, a.chunk_minutes, a.capture)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     clashes = [p for p in files if os.path.exists(p)]
     if clashes and not a.force:

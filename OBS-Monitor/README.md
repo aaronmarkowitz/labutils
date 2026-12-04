@@ -36,7 +36,7 @@ values: `n/c` (not connected), `STALE`, `VACUUM POLLER DOWN - values frozen`, `U
 
 | Setting | Value | Where |
 |---|---|---|
-| Output | 640×360, 2 fps, x264 "VBR" = CRF 30 capped at 200 kbit/s, keyframe 10 s, mkv | `install.py` (`profile_ini`, `RECORD_ENCODER`) |
+| Output | 1920×1350 (camera GUI 1:1, band below for overlay + TurboLab), 2 fps, x264 "VBR" = CRF 30 capped at 800 kbit/s, keyframe 10 s, mkv | `install.py` (`profile_ini`, `RECORD_ENCODER`) |
 | Audio | none captured; one mono 32 kbit/s silent track (OBS needs ≥1 track) | same |
 | Chunk | 30 min | script settings |
 | Keep at most | 20 GB (1 GB = 1e9 B) of monitor chunks | script settings |

@@ -21,6 +21,7 @@ def healthy(**over):
         "x_limit": Reading(True, 3000.0, NOW), "x_swstr": Reading(True, "IN,OF,1,6,LT,OT,DC", NOW),
         "z_switch": Reading(True, 1.0, NOW), "z_gain": Reading(True, -10.0, NOW),
         "z_limit": Reading(True, 10000.0, NOW), "z_swstr": Reading(True, "IN,OF,1,6,LT,OT,DC", NOW),
+        "x_output": Reading(True, -277.4, NOW), "z_output": Reading(True, -6578.4, NOW),
     }
     r.update(over)
     return r
@@ -97,3 +98,35 @@ def test_servo_partial_names_each_failing_condition():
     r = healthy(x_gain=Reading(False))
     from obsmon.channels import servo_state
     assert servo_state(snap(r), "x") == "servo n/c"
+
+
+# ---- servo health flags. Live 2026-12-04: X laser OFF (PD 30 counts = 0.012 mW vs set 0.001),
+# Z laser ON (PD 1050 counts = 0.053 mW vs set 0.020); outputs -277 / 3000 and -6578 / 10000.
+from obsmon.channels import TRACK_HOLD_S, servo_flags, tracking_ratio
+
+
+def _flag_snap(since, **over):
+    s = snap(healthy(**over))
+    s.off_setpoint_since = since
+    return s
+
+
+def test_live_state_flags_both_axes_after_hold_time():
+    s = _flag_snap({"x": NOW - TRACK_HOLD_S - 1, "z": NOW - TRACK_HOLD_S - 1})
+    lines = format_overlay(s, NOW).split("\n")
+    assert lines[3].endswith("servo ON  NOT TRACKING x12") and lines[4].endswith("servo ON  NOT TRACKING x2.7")
+    assert max(len(l) for l in lines) <= 72
+
+
+@pytest.mark.control
+def test_no_flag_before_hold_time_or_when_on_setpoint():
+    assert servo_flags(_flag_snap({"x": NOW - 2}), "x", NOW) == ""                 # bad for only 2 s
+    on = _flag_snap({"x": NOW - 100}, pox=Reading(True, 2.6, NOW))               # 2.6 counts = 0.0010 mW
+    assert tracking_ratio(on.readings, "x") is None and servo_flags(on, "x", NOW) == ""
+
+
+@pytest.mark.control
+def test_railed_and_servo_off_are_handled():
+    assert "RAILED" in servo_flags(_flag_snap({}, x_output=Reading(True, -2995.0, NOW)), "x", NOW)
+    off = healthy(x_switch=Reading(True, 0.0, NOW))
+    assert tracking_ratio(off, "x") is None          # a disengaged servo is not judged
