@@ -54,8 +54,14 @@ Measured (each from a tool result this session):
 - Data rate: 640x360 cap 200: 843 KB and 822 KB per 5 min (~22 kbit/s, 0.24 GB/day).
   1920x1350 cap 800, window capture: 3.25 MB and 3.23 MB per 5 min (~87 kbit/s, 0.94 GB/day).
   Camera settings text readable at 1920x1350 (Exp 0.10 ms, FPS 30 set / 18.1 measured, ROI).
-- Memory: monitor OBS RSS 588 MB at 12 s -> 1041 MB at 11 min; Xorg 549 -> 582 MB. Trend sampling
-  (30 s x 15 min) running after the 17:03:56 restart: decide leak vs warm-up from it.
+- Memory (monitor OBS RSS): refresh ON 1169 -> 1315 MB over 90-901 s (fit +870 MB/h, still rising);
+  refresh OFF 832 -> ~1240 MB in 8 min then flat (fit -77 MB/h after 90 s); Xorg flat at 557 MB.
+  Inconclusive at 12 min. 60-min refresh-ON run started 17:32:36 (`mem_refresh_60m.txt` in the session
+  scratch). If it keeps rising: replace OBS window capture with the script grabbing each window
+  (XGetImage, as `xwd -id` showed live) into /dev/shm and an OBS image source; or a size watchdog.
+- 60-min collector (16:29-17:30): 32 chunk files, no errors, OBS CPU ~31% of one core.
+- Pump status removed from the overlay (Alma); TurboLab window is the pump record. Laser power now
+  from POX/POZ_OUT16 (servo input). Alma will recalibrate ISS_X_CAL (scale + dark offset).
 - Two monitors ran at once for ~1 min (SIGINT mid-split was ignored, then relaunch); fixed with a
   single-instance guard in `run_monitor_obs.sh`.
 - Servo flags RAILED / NOT TRACKING added (no EPICS channel reports trap-laser controller power).
