@@ -1,0 +1,344 @@
+{
+ "title": "OBS Monitor Build",
+ "id": "2026-12-04-obs-monitor",
+ "h1": "OBS monitor: built and tested, waiting for your go-ahead to run the trial",
+ "meta": {
+  "repo": "labutils",
+  "branch": "feat/obs-monitor",
+  "sha": "7a2f0aa",
+  "date": "2026-12-04",
+  "minutes": 7
+ },
+ "stale_note": "Stale if feat/obs-monitor moves past 7a2f0aa",
+ "intro_html": "<p><b>Verdict:</b> the monitor is built and its tests pass; I recommend running the 60-minute trial now. The monitor is an always-on, low-rate screen recording on worker1 with a text overlay of vacuum, trap-laser and UV readings from EPICS channels (the lab's named control-system values).</p><p><b>3 decisions for you, 8 choices I made and report, 2 corrections.</b> Nothing is installed, OBS was not started, nothing was recorded, your everyday OBS settings were never written. Every choice is reversible. Anything that needs OBS running is unchecked until the trial.</p>",
+ "facts": [
+  {
+   "k": "Tests",
+   "v_html": "39 passed; 19 negative controls passed; 11 planted bugs each caught"
+  },
+  {
+   "k": "Live overlay",
+   "v_html": "16 of 16 channels connected, read-only"
+  },
+  {
+   "k": "Vacuum CSV",
+   "v_html": "none written, as you asked"
+  },
+  {
+   "k": "Environment",
+   "v_html": "<code>obs-monitoring</code>: Python 3.9.23, pyepics 3.5.8"
+  }
+ ],
+ "sections": [
+  {
+   "id": "decisions",
+   "title": "Three decisions for you",
+   "minutes": 4,
+   "cards": [
+    {
+     "slug": "trial-go-ahead",
+     "kind": "decide",
+     "title": "Run the 60-minute trial?",
+     "tags": [
+      "measured",
+      "unchecked"
+     ],
+     "body_html": "<p>You said not to run the trial until you give permission. Here is what it does.</p><p>I run <code>python3 install.py</code>, which writes the monitor's own settings folder <code>~/.config/obs-monitor/</code> and creates <code>~/Videos/monitor/</code>. I then start the monitor: a second OBS window on worker1's screen, recording in 5-minute files for 60 minutes. Your everyday OBS needs no restart.</p><p>Afterwards I report the measured GB per day, the encoder lines from the OBS log, a short sample clip, whether the file names match what the clean-up code expects, and whether the overlay updates.</p>",
+     "fields": [
+      [
+       "Does not show",
+       "Behaviour after a reboot or logout. No autostart is installed, and nothing alerts anyone if the monitor stops."
+      ],
+      [
+       "Needs you",
+       "Testing the pause during your own recordings needs a person to press Record in the everyday OBS for about 30 s. I cannot press it: OBS 26 has no remote control."
+      ]
+     ],
+     "options": [
+      {
+       "key": "now",
+       "label": "Run it now",
+       "rec": true,
+       "if": "a second OBS window on worker1's screen for an hour is fine right now.",
+       "next": "I install, start the monitor, wait 60 minutes and report the measurements on the next page."
+      },
+      {
+       "key": "later",
+       "label": "Run it at a time I name",
+       "if": "someone is using worker1's screen or the cameras now.",
+       "next": "Write the time in the notes box. I start then and report afterwards."
+      },
+      {
+       "key": "not-yet",
+       "label": "Not yet",
+       "if": "you want something changed first.",
+       "next": "Nothing is installed. Say what to change in the notes box; I ask again afterwards."
+      }
+     ],
+     "note_placeholder": "A start time, or what to change first (optional)"
+    },
+    {
+     "slug": "adhoc-yield",
+     "kind": "decide",
+     "title": "Should the monitor keep recording while you record your own clips?",
+     "tags": [
+      "measured",
+      "inferred",
+      "unchecked"
+     ],
+     "body_html": "<p>You asked to \"allow ad hoc recordings to pause the monitor\". You said that when I had told you only one OBS could run at a time. That was wrong: both can record at once, so the pause is no longer forced.</p><p>The code currently pauses, as you asked. It is one checkbox either way (\"Stop while another OBS is recording\").</p>",
+     "fields": [
+      [
+       "Why record through",
+       "No gap in the continuous record."
+      ],
+      [
+       "Cost",
+       "One extra 640x360, 2 frames-per-second encoder running while you record: small CPU. The monitor's roughly 2.5 GB per day budget is unchanged."
+      ],
+      [
+       "What would flip this",
+       "worker1's CPU being tight while the camera program <code>dualcam_fast.py</code> acquires at 200 frames per second. Not measured."
+      ]
+     ],
+     "options": [
+      {
+       "key": "record-through",
+       "label": "Record through my clips",
+       "rec": true,
+       "if": "you want the continuous record to have no gaps.",
+       "next": "I untick the checkbox before the trial. Both OBS windows record at once during your clips."
+      },
+      {
+       "key": "keep-pause",
+       "label": "Keep the pause, as I asked",
+       "if": "you would rather the monitor stay out of the way while you record.",
+       "next": "No change. The monitor stops once your recording has run 3 s and restarts 15 s after it ends."
+      }
+     ]
+    },
+    {
+     "slug": "laser-reading",
+     "kind": "decide",
+     "title": "What \"laser state\" means on the overlay",
+     "tags": [
+      "measured",
+      "source"
+     ],
+     "body_html": "<p>You asked to \"display the laser and uv state as an overlay\". I read \"laser state\" as the two trap-laser powers, X and Z, in mW, each beside its intensity-servo setpoint.</p><p>Power in mW = photodiode counts divided by the calibration in counts per mW, the same conversion <code>scripts/engage_intensity_servo_x.sh</code> uses. Channels: <code>Y1:DMD-LASER_POX_INMON</code>, <code>POZ_INMON</code>, <code>Y1:AUX-ISS_X_CAL</code>, <code>ISS_Z_CAL</code>, <code>ISS_X/Z_SETPOINT_MW</code>.</p><p>\"UV state\" is the UV laser state plus whether it is emitting (<code>Y1:AUX-UVD_LASER_STATE</code>, <code>UVD_EMITTING</code>).</p><pre>Laser X 0.012 mW (set 0.001)  Z 0.054 mW (set 0.020)\nUV OFF [UDF INVALID]  emitting OFF</pre>",
+     "fields": [
+      [
+       "Not shown",
+       "Whether the intensity servo is engaged. That would need a rule built from the filter-module switch state."
+      ]
+     ],
+     "options": [
+      {
+       "key": "keep",
+       "label": "Keep this reading",
+       "rec": true,
+       "if": "powers, setpoints and UV on/off are what you want to see in the video.",
+       "next": "No change; the trial uses the overlay as shown."
+      },
+      {
+       "key": "add-servo",
+       "label": "Also show whether the servo is engaged",
+       "if": "you need to tell locked from unlocked in the recording.",
+       "next": "I define the rule from the engage script and show it to you on the next page."
+      },
+      {
+       "key": "different",
+       "label": "I meant something else",
+       "if": "\"laser state\" should be a different quantity.",
+       "next": "Write what it should show in the notes box; I rebuild the overlay line and ask again."
+      }
+     ],
+     "note_placeholder": "What the laser line should show (optional)"
+    }
+   ]
+  },
+  {
+   "id": "claude-decisions",
+   "title": "Choices I made (each reversible)",
+   "minutes": 2,
+   "cards": [
+    {
+     "slug": "second-obs",
+     "kind": "report",
+     "title": "The monitor is a second OBS, not a profile in yours",
+     "tags": [
+      "measured",
+      "source"
+     ],
+     "body_html": "<p>It runs as its own OBS instance (a separate running copy with its own settings folder). Switching profiles inside one OBS resets video, unsafe from where OBS 26 runs script timers. Your everyday OBS, replay buffer and settings stay untouched. To reverse: run the script inside the everyday OBS. <a href=\"https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/controller.py\">Controller code</a></p>"
+    },
+    {
+     "slug": "pause-rule",
+     "kind": "report",
+     "title": "How the pause for your own recordings works",
+     "tags": [
+      "measured",
+      "inferred"
+     ],
+     "body_html": "<p>The monitor stops once another OBS has recorded for 3 s and restarts 15 s after it ends. A replay-buffer save (about 1–2 s, my estimate) should not trigger it. <a href=\"https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/adhoc.py\">Detector code</a></p>"
+    },
+    {
+     "slug": "stale-warnings",
+     "kind": "report",
+     "title": "The overlay says when a reading is frozen",
+     "tags": [
+      "measured",
+      "source"
+     ],
+     "body_html": "<p>Vacuum values refresh every second even if the pump-polling program has died, so the overlay checks that program and prints \"VACUUM POLLER DOWN\". UV shows STALE after 150 s, trap-laser readings after 30 s. A disconnected channel shows \"n/c\". <a href=\"https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/channels.py\">Channel list</a></p>"
+    },
+    {
+     "slug": "recording-settings",
+     "kind": "report",
+     "title": "Recording settings: small files",
+     "tags": [
+      "inferred",
+      "measured"
+     ],
+     "body_html": "<p>640x360, 2 frames per second, capped at 200 kbit/s, no audio captured. At most about 2.5 GB per day (inferred from the cap). Your everyday profile recorded about 27 GB per day (measured from its file sizes).</p>"
+    },
+    {
+     "slug": "chunks-and-pruning",
+     "kind": "report",
+     "title": "30-minute files and automatic clean-up",
+     "tags": [
+      "measured"
+     ],
+     "body_html": "<p>Recordings are cut into 30-minute files (chunks). Before each, the pruner (the clean-up code) keeps monitor recordings within 20 GB and at least 15 GB of disk free; if it cannot, the monitor stops and re-checks every 10 minutes. It deletes only monitor-named files in its marked folder, never the newest. <a href=\"https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/prune.py\">Pruner code</a></p>"
+    },
+    {
+     "slug": "manual-stop",
+     "kind": "report",
+     "title": "Pressing Stop in the monitor is a pause",
+     "tags": [
+      "measured"
+     ],
+     "body_html": "<p>It resumes after 10 minutes (a setting; 0 means never). Pause and resume buttons are under Tools &gt; Scripts.</p>"
+    },
+    {
+     "slug": "window-visible",
+     "kind": "report",
+     "title": "The monitor window stays visible",
+     "tags": [
+      "inferred"
+     ],
+     "body_html": "<p>Not minimised to the tray: GNOME may have no tray to restore it from.</p>"
+    },
+    {
+     "slug": "separate-worktree",
+     "kind": "report",
+     "title": "The code sits in a separate checkout",
+     "tags": [
+      "measured"
+     ],
+     "body_html": "<p><code>~/labutils</code> has uncommitted changes on another branch, so I built in <code>/home/controls/Documents/labutils-obs-monitor/OBS-Monitor</code>. Your empty <code>/home/controls/labutils/OBS-Monitor</code> is untouched; the code lands there on merge.</p>"
+    }
+   ]
+  },
+  {
+   "id": "corrections",
+   "title": "Corrections and things I noticed",
+   "minutes": 1,
+   "cards": [
+    {
+     "slug": "one-obs-correction",
+     "kind": "report",
+     "title": "Correction: two OBS windows can run at once",
+     "tags": [
+      "measured"
+     ],
+     "body_html": "<p>I said only one could. So the monitor does not take over your everyday OBS, and installing needs no restart. If the everyday OBS, opened later, says \"OBS is already running\", click \"Launch Anyway\".</p>"
+    },
+    {
+     "slug": "frame-rate-correction",
+     "kind": "report",
+     "title": "Correction: past recordings were 5 frames per second, not 30",
+     "tags": [
+      "measured"
+     ],
+     "body_html": "<p>Their size came from the fixed 2500 kbit/s bitrate.</p>"
+    },
+    {
+     "slug": "pump-readback",
+     "kind": "report",
+     "title": "Noticed: pump station reads off while the chamber reads 4.0e-05 mbar",
+     "tags": [
+      "measured"
+     ],
+     "body_html": "<p>System Off, Turbo Off at 0 rpm with a major alarm, Backing Off, inlet 1000 mbar. The UV laser-state channel carries an \"undefined value\" alarm. Not acted on.</p>"
+    },
+    {
+     "slug": "disk-space",
+     "kind": "report",
+     "title": "Noticed: the disk is 93% full",
+     "tags": [
+      "measured"
+     ],
+     "body_html": "<p>33 GB free of 467 GB. <code>~/Videos</code> holds 8 old everyday-OBS recordings, 30.5 GB (largest 21.7 GB). I deleted nothing.</p>"
+    },
+    {
+     "slug": "public-repo",
+     "kind": "report",
+     "title": "Noticed: the branch is on a public repo",
+     "tags": [
+      "measured"
+     ],
+     "body_html": "<p>Code only: channel names and paths, no addresses or credentials.</p>"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "text_html": "<b>Optional, during the trial:</b> press Record in your everyday OBS for about 30 s, then stop. This is the only way to test the pause on a real recording."
+  },
+  {
+   "text_html": "<b>Optional, any time:</b> look at the 30.5 GB of old recordings (Nov 4 to Dec 2) in <code>~/Videos</code> and move or delete what you no longer need. This lists them:",
+   "cmd": "ls -lh ~/Videos"
+  }
+ ],
+ "not_checked": [
+  "Each of these needs OBS running, which is the trial:",
+  "pyepics loading inside the OBS process itself (it loaded in the same system Python that OBS embeds)",
+  "the overlay updating inside OBS",
+  "starting and stopping recording from the script timer (that these are handed to OBS's interface thread is inferred from recall of OBS 26 source, not verified)",
+  "chunk file names",
+  "the encoder honouring the 200 kbit/s cap, and the real GB per day",
+  "the detector firing on a real recording of yours",
+  "both OBS instances capturing the same windows",
+  "no first-run wizard appearing",
+  "behaviour after reboot or logout (no autostart installed; nothing alerts anyone if the monitor stops)",
+  "worker1 CPU load while the camera program acquires at 200 frames per second"
+ ],
+ "links": [
+  {
+   "label": "README: what the monitor is and how to use it",
+   "href": "https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/README.md"
+  },
+  {
+   "label": "HANDOFF: current state and next commands",
+   "href": "https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/HANDOFF.md"
+  },
+  {
+   "label": "obsmon/controller.py: recording control",
+   "href": "https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/controller.py"
+  },
+  {
+   "label": "obsmon/channels.py: EPICS channels and staleness rules",
+   "href": "https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/channels.py"
+  },
+  {
+   "label": "obsmon/prune.py: clean-up of old chunks",
+   "href": "https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/prune.py"
+  },
+  {
+   "label": "obsmon/adhoc.py: detector for your own recordings",
+   "href": "https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/adhoc.py"
+  }
+ ]
+}

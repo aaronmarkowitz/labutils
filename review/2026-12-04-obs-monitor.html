@@ -1,0 +1,329 @@
+<title>OBS Monitor Build</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column (46rem); a sticky bar carries progress, Copy answers and Finish.
+   Template: ~/.claude/skills/review-page/page.html, filled by render.py. Keep tokens and script. */
+:root{
+  --bg:#f5f7f6; --panel:#ffffff; --ink:#1b2321; --muted:#5a6662; --line:#d6dedb;
+  --accent:#1f6f62; --accent-ink:#ffffff; --accent-soft:#e1efeb;
+  --warn:#94580a; --warn-soft:#fbefd9; --bad:#a3352b; --bad-soft:#f8e2df; --ok:#2f7a3a; --ok-soft:#e3f1e5;
+  --quote:#edf1ef; --info:#3b5c99; --info-soft:#e4eaf6;
+  --f-head:"Space Grotesk",system-ui,sans-serif; --f-body:"IBM Plex Sans",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#111615; --panel:#19201e; --ink:#e3eae7; --muted:#97a39f; --line:#2b3532;
+  --accent:#5cc2ae; --accent-ink:#0c1312; --accent-soft:#1c312c;
+  --warn:#e6b05a; --warn-soft:#33281a; --bad:#ec8b80; --bad-soft:#3a1f1c; --ok:#74c483; --ok-soft:#1d3021;
+  --quote:#1f2725; --info:#9db5e8; --info-soft:#1e2638; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#111615; --panel:#19201e; --ink:#e3eae7; --muted:#97a39f; --line:#2b3532;
+  --accent:#5cc2ae; --accent-ink:#0c1312; --accent-soft:#1c312c;
+  --warn:#e6b05a; --warn-soft:#33281a; --bad:#ec8b80; --bad-soft:#3a1f1c; --ok:#74c483; --ok-soft:#1d3021;
+  --quote:#1f2725; --info:#9db5e8; --info-soft:#1e2638; color-scheme:dark}
+body{background:var(--bg);color:var(--ink);font:15px/1.58 var(--f-body)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--panel)}
+.wrap{max-width:46rem;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 5rem}
+h1,h2,h3{font-family:var(--f-head);text-wrap:balance;line-height:1.22;margin:0}
+h1{font-size:1.75rem;margin-top:1.4rem} h2{font-size:1.28rem} h3{font-size:1.04rem}
+p{margin:.55rem 0} a{color:var(--accent)} code{font:.86em var(--f-mono);overflow-wrap:anywhere}
+ul,ol{padding-left:1.2rem} li{margin:.2rem 0}
+.meta{font:.8rem var(--f-mono);color:var(--muted);margin-top:.35rem;overflow-wrap:anywhere}
+.stale{font-size:.82rem;color:var(--muted)}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+.bar .inner{max-width:46rem;margin:0 auto;display:flex;flex-wrap:wrap;gap:.45rem 1rem;align-items:center;padding-block:.5rem;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.prog{font:600 .9rem var(--f-head);font-variant-numeric:tabular-nums}
+.meter{flex:1 1 6rem;height:6px;background:var(--line);border-radius:3px;overflow:hidden;min-width:5rem}
+.meter i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.save{font-size:.8rem;color:var(--muted);flex-basis:100%}
+button{font:600 .86rem var(--f-body);border-radius:6px;padding:.42rem .78rem;cursor:pointer;border:1px solid var(--accent);background:var(--panel);color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink)}
+button.mini{font-size:.76rem;padding:.2rem .5rem}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.6rem;margin:1rem 0}
+.facts div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.6rem .75rem;min-width:0}
+.facts b{display:block;font:600 .7rem var(--f-head);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+section.sec{margin-top:2.3rem;display:flex;flex-direction:column;gap:1rem}
+.sec>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:.3rem 1rem}
+.time{color:var(--muted);font-size:.85rem}
+article.pt,section.sec{scroll-margin-top:7.5rem}
+article.pt{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem 1rem .9rem;min-width:0}
+article.pt.done{border-color:var(--accent)}
+article.pt.report{border-style:dashed}
+.pt>header{display:flex;gap:.5rem;align-items:baseline;flex-wrap:wrap}
+.state{margin-left:auto;font-size:.78rem;color:var(--muted)}
+.pt.done .state{color:var(--ok)}
+.tag{display:inline-block;font:600 .66rem var(--f-head);letter-spacing:.05em;text-transform:uppercase;border-radius:999px;padding:0 .45rem;border:1px solid}
+.tag.measured{color:var(--ok);border-color:var(--ok);background:var(--ok-soft)}
+.tag.source{color:var(--info);border-color:var(--info);background:var(--info-soft)}
+.tag.inferred{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}
+.tag.unchecked{color:var(--bad);border-color:var(--bad);background:var(--bad-soft)}
+dl.kv{display:grid;grid-template-columns:9.5rem 1fr;gap:.35rem .8rem;margin:.7rem 0;font-size:.92rem}
+dl.kv dt{font:600 .74rem var(--f-head);letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding-top:.15rem}
+dl.kv dd{margin:0;min-width:0}
+@media (max-width:540px){dl.kv{grid-template-columns:1fr} dl.kv dd{margin-bottom:.35rem}}
+blockquote{margin:.6rem 0;padding:.5rem .75rem;background:var(--quote);border-radius:6px;font-size:.92rem}
+blockquote .src{display:block;font:600 .68rem var(--f-head);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:.2rem}
+pre{white-space:pre-wrap;font:.8rem/1.5 var(--f-mono);background:var(--quote);padding:.6rem .7rem;border-radius:6px;overflow-x:auto;margin:.5rem 0}
+.scroll{overflow-x:auto} table{border-collapse:collapse;font-size:.88rem;width:100%}
+th,td{border-bottom:1px solid var(--line);padding:.35rem .5rem;text-align:left;vertical-align:top}
+th{font:600 .74rem var(--f-head);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+fieldset{border:0;padding:0;margin:.9rem 0 0;display:flex;flex-direction:column;gap:.5rem}
+legend{font:600 .76rem var(--f-head);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:.35rem}
+label.opt{display:grid;grid-template-columns:auto 1fr;gap:.15rem .6rem;padding:.55rem .7rem;border:1px solid var(--line);border-radius:8px;cursor:pointer;min-width:0}
+label.opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+label.opt input{margin-top:.28rem;accent-color:var(--accent)}
+.olabel{font-weight:600}
+.rec{display:inline-block;margin-left:.4rem;font:600 .66rem var(--f-head);letter-spacing:.05em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:0 .45rem;vertical-align:1px}
+.pc{grid-column:2;font-size:.86rem;color:var(--muted)} .pc b{color:var(--ink);font-weight:600}
+.boxhead{display:flex;align-items:center;gap:.5rem;margin-top:.8rem;font:600 .74rem var(--f-head);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.boxhead .sp{flex:1}
+textarea{width:100%;box-sizing:border-box;min-height:3.4rem;margin-top:.35rem;padding:.5rem .6rem;font:.92rem/1.5 var(--f-body);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;resize:vertical}
+textarea.words{min-height:7rem;border-color:var(--accent)}
+details{margin:.5rem 0} summary{cursor:pointer;color:var(--accent);font-weight:600}
+.finish{margin-top:2.4rem;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
+#copybox{width:100%;min-height:10rem;font:.8rem var(--f-mono)}
+.note{background:var(--warn-soft);border-radius:6px;padding:.5rem .7rem;font-size:.88rem}
+.cmd{display:flex;gap:.5rem;align-items:flex-start} .cmd pre{flex:1;min-width:0;margin:.3rem 0}
+.diagram{overflow-x:auto;margin:.6rem 0} .diagram svg{display:block;max-width:100%;height:auto}
+.diagram text{fill:var(--ink);font:12px var(--f-body)} .diagram .mut{fill:var(--muted)}
+@media (prefers-reduced-motion: reduce){.meter i{transition:none}}
+</style>
+<div class="bar"><div class="inner"><span class="prog" id="prog">0 answered</span>
+<span class="meter" aria-hidden="true"><i id="meter"></i></span>
+<button data-act="copy">Copy answers</button><button class="primary" data-act="finish">Finish</button>
+<span class="save" id="save">Answers save as you go.</span></div></div>
+<main class="wrap">
+<h1>OBS monitor: built and tested, waiting for your go-ahead to run the trial</h1>
+<p class="meta">labutils · feat/obs-monitor @ 7a2f0aa · 2026-12-04 · about 7 min</p>
+<p class="stale">Stale if feat/obs-monitor moves past 7a2f0aa</p>
+<p><b>Verdict:</b> the monitor is built and its tests pass; I recommend running the 60-minute trial now. The monitor is an always-on, low-rate screen recording on worker1 with a text overlay of vacuum, trap-laser and UV readings from EPICS channels (the lab's named control-system values).</p><p><b>3 decisions for you, 8 choices I made and report, 2 corrections.</b> Nothing is installed, OBS was not started, nothing was recorded, your everyday OBS settings were never written. Every choice is reversible. Anything that needs OBS running is unchecked until the trial.</p>
+<div class="facts"><div><b>Tests</b>39 passed; 19 negative controls passed; 11 planted bugs each caught</div><div><b>Live overlay</b>16 of 16 channels connected, read-only</div><div><b>Vacuum CSV</b>none written, as you asked</div><div><b>Environment</b><code>obs-monitoring</code>: Python 3.9.23, pyepics 3.5.8</div></div>
+<section class="sec" id="decisions"><header><h2>Three decisions for you</h2><span class="time">about 4 min</span></header>
+<article class="pt" id="trial-go-ahead" data-point="trial-go-ahead" data-kind="decide">
+<header><h3>Run the 60-minute trial?</h3><span class="tag measured">measured</span> <span class="tag unchecked">not checked</span><span class="state">not answered</span></header>
+<p>You said not to run the trial until you give permission. Here is what it does.</p><p>I run <code>python3 install.py</code>, which writes the monitor's own settings folder <code>~/.config/obs-monitor/</code> and creates <code>~/Videos/monitor/</code>. I then start the monitor: a second OBS window on worker1's screen, recording in 5-minute files for 60 minutes. Your everyday OBS needs no restart.</p><p>Afterwards I report the measured GB per day, the encoder lines from the OBS log, a short sample clip, whether the file names match what the clean-up code expects, and whether the overlay updates.</p>
+<dl class="kv"><dt>Does not show</dt><dd>Behaviour after a reboot or logout. No autostart is installed, and nothing alerts anyone if the monitor stops.</dd><dt>Needs you</dt><dd>Testing the pause during your own recordings needs a person to press Record in the everyday OBS for about 30 s. I cannot press it: OBS 26 has no remote control.</dd></dl>
+<fieldset><legend>Your answer</legend>
+<label class="opt" for="trial-go-ahead--now"><input type="radio" id="trial-go-ahead--now" name="trial-go-ahead" value="now" data-rec="1"><span class="olabel">Run it now<span class="rec">Recommended</span></span><span class="pc"><b>Choose this if:</b> a second OBS window on worker1's screen for an hour is fine right now.</span><span class="pc"><b>What happens next:</b> I install, start the monitor, wait 60 minutes and report the measurements on the next page.</span></label>
+<label class="opt" for="trial-go-ahead--later"><input type="radio" id="trial-go-ahead--later" name="trial-go-ahead" value="later"><span class="olabel">Run it at a time I name</span><span class="pc"><b>Choose this if:</b> someone is using worker1's screen or the cameras now.</span><span class="pc"><b>What happens next:</b> Write the time in the notes box. I start then and report afterwards.</span></label>
+<label class="opt" for="trial-go-ahead--not-yet"><input type="radio" id="trial-go-ahead--not-yet" name="trial-go-ahead" value="not-yet"><span class="olabel">Not yet</span><span class="pc"><b>Choose this if:</b> you want something changed first.</span><span class="pc"><b>What happens next:</b> Nothing is installed. Say what to change in the notes box; I ask again afterwards.</span></label>
+</fieldset>
+<div class="boxhead"><span>Notes</span><span class="sp"></span><button class="mini" data-act="mic" hidden>Dictate</button></div><textarea id="note-trial-go-ahead" data-for="trial-go-ahead" data-field="note" placeholder="A start time, or what to change first (optional)"></textarea>
+</article>
+<article class="pt" id="adhoc-yield" data-point="adhoc-yield" data-kind="decide">
+<header><h3>Should the monitor keep recording while you record your own clips?</h3><span class="tag measured">measured</span> <span class="tag inferred">inferred</span> <span class="tag unchecked">not checked</span><span class="state">not answered</span></header>
+<p>You asked to "allow ad hoc recordings to pause the monitor". You said that when I had told you only one OBS could run at a time. That was wrong: both can record at once, so the pause is no longer forced.</p><p>The code currently pauses, as you asked. It is one checkbox either way ("Stop while another OBS is recording").</p>
+<dl class="kv"><dt>Why record through</dt><dd>No gap in the continuous record.</dd><dt>Cost</dt><dd>One extra 640x360, 2 frames-per-second encoder running while you record: small CPU. The monitor's roughly 2.5 GB per day budget is unchanged.</dd><dt>What would flip this</dt><dd>worker1's CPU being tight while the camera program <code>dualcam_fast.py</code> acquires at 200 frames per second. Not measured.</dd></dl>
+<fieldset><legend>Your answer</legend>
+<label class="opt" for="adhoc-yield--record-through"><input type="radio" id="adhoc-yield--record-through" name="adhoc-yield" value="record-through" data-rec="1"><span class="olabel">Record through my clips<span class="rec">Recommended</span></span><span class="pc"><b>Choose this if:</b> you want the continuous record to have no gaps.</span><span class="pc"><b>What happens next:</b> I untick the checkbox before the trial. Both OBS windows record at once during your clips.</span></label>
+<label class="opt" for="adhoc-yield--keep-pause"><input type="radio" id="adhoc-yield--keep-pause" name="adhoc-yield" value="keep-pause"><span class="olabel">Keep the pause, as I asked</span><span class="pc"><b>Choose this if:</b> you would rather the monitor stay out of the way while you record.</span><span class="pc"><b>What happens next:</b> No change. The monitor stops once your recording has run 3 s and restarts 15 s after it ends.</span></label>
+</fieldset>
+<div class="boxhead"><span>Notes</span><span class="sp"></span><button class="mini" data-act="mic" hidden>Dictate</button></div><textarea id="note-adhoc-yield" data-for="adhoc-yield" data-field="note" placeholder="Questions, conditions or follow-ups for Claude (optional)"></textarea>
+</article>
+<article class="pt" id="laser-reading" data-point="laser-reading" data-kind="decide">
+<header><h3>What &quot;laser state&quot; means on the overlay</h3><span class="tag measured">measured</span> <span class="tag source">read in source</span><span class="state">not answered</span></header>
+<p>You asked to "display the laser and uv state as an overlay". I read "laser state" as the two trap-laser powers, X and Z, in mW, each beside its intensity-servo setpoint.</p><p>Power in mW = photodiode counts divided by the calibration in counts per mW, the same conversion <code>scripts/engage_intensity_servo_x.sh</code> uses. Channels: <code>Y1:DMD-LASER_POX_INMON</code>, <code>POZ_INMON</code>, <code>Y1:AUX-ISS_X_CAL</code>, <code>ISS_Z_CAL</code>, <code>ISS_X/Z_SETPOINT_MW</code>.</p><p>"UV state" is the UV laser state plus whether it is emitting (<code>Y1:AUX-UVD_LASER_STATE</code>, <code>UVD_EMITTING</code>).</p><pre>Laser X 0.012 mW (set 0.001)  Z 0.054 mW (set 0.020)
+UV OFF [UDF INVALID]  emitting OFF</pre>
+<dl class="kv"><dt>Not shown</dt><dd>Whether the intensity servo is engaged. That would need a rule built from the filter-module switch state.</dd></dl>
+<fieldset><legend>Your answer</legend>
+<label class="opt" for="laser-reading--keep"><input type="radio" id="laser-reading--keep" name="laser-reading" value="keep" data-rec="1"><span class="olabel">Keep this reading<span class="rec">Recommended</span></span><span class="pc"><b>Choose this if:</b> powers, setpoints and UV on/off are what you want to see in the video.</span><span class="pc"><b>What happens next:</b> No change; the trial uses the overlay as shown.</span></label>
+<label class="opt" for="laser-reading--add-servo"><input type="radio" id="laser-reading--add-servo" name="laser-reading" value="add-servo"><span class="olabel">Also show whether the servo is engaged</span><span class="pc"><b>Choose this if:</b> you need to tell locked from unlocked in the recording.</span><span class="pc"><b>What happens next:</b> I define the rule from the engage script and show it to you on the next page.</span></label>
+<label class="opt" for="laser-reading--different"><input type="radio" id="laser-reading--different" name="laser-reading" value="different"><span class="olabel">I meant something else</span><span class="pc"><b>Choose this if:</b> "laser state" should be a different quantity.</span><span class="pc"><b>What happens next:</b> Write what it should show in the notes box; I rebuild the overlay line and ask again.</span></label>
+</fieldset>
+<div class="boxhead"><span>Notes</span><span class="sp"></span><button class="mini" data-act="mic" hidden>Dictate</button></div><textarea id="note-laser-reading" data-for="laser-reading" data-field="note" placeholder="What the laser line should show (optional)"></textarea>
+</article>
+</section>
+<section class="sec" id="claude-decisions"><header><h2>Choices I made (each reversible)</h2><span class="time">about 2 min</span></header>
+<article class="pt report" id="second-obs" data-point="second-obs" data-kind="report">
+<header><h3>The monitor is a second OBS, not a profile in yours</h3><span class="tag measured">measured</span> <span class="tag source">read in source</span><span class="state">reported</span></header>
+<p>It runs as its own OBS instance (a separate running copy with its own settings folder). Switching profiles inside one OBS resets video, unsafe from where OBS 26 runs script timers. Your everyday OBS, replay buffer and settings stay untouched. To reverse: run the script inside the everyday OBS. <a href="https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/controller.py">Controller code</a></p>
+</article>
+<article class="pt report" id="pause-rule" data-point="pause-rule" data-kind="report">
+<header><h3>How the pause for your own recordings works</h3><span class="tag measured">measured</span> <span class="tag inferred">inferred</span><span class="state">reported</span></header>
+<p>The monitor stops once another OBS has recorded for 3 s and restarts 15 s after it ends. A replay-buffer save (about 1–2 s, my estimate) should not trigger it. <a href="https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/adhoc.py">Detector code</a></p>
+</article>
+<article class="pt report" id="stale-warnings" data-point="stale-warnings" data-kind="report">
+<header><h3>The overlay says when a reading is frozen</h3><span class="tag measured">measured</span> <span class="tag source">read in source</span><span class="state">reported</span></header>
+<p>Vacuum values refresh every second even if the pump-polling program has died, so the overlay checks that program and prints "VACUUM POLLER DOWN". UV shows STALE after 150 s, trap-laser readings after 30 s. A disconnected channel shows "n/c". <a href="https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/channels.py">Channel list</a></p>
+</article>
+<article class="pt report" id="recording-settings" data-point="recording-settings" data-kind="report">
+<header><h3>Recording settings: small files</h3><span class="tag inferred">inferred</span> <span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>640x360, 2 frames per second, capped at 200 kbit/s, no audio captured. At most about 2.5 GB per day (inferred from the cap). Your everyday profile recorded about 27 GB per day (measured from its file sizes).</p>
+</article>
+<article class="pt report" id="chunks-and-pruning" data-point="chunks-and-pruning" data-kind="report">
+<header><h3>30-minute files and automatic clean-up</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>Recordings are cut into 30-minute files (chunks). Before each, the pruner (the clean-up code) keeps monitor recordings within 20 GB and at least 15 GB of disk free; if it cannot, the monitor stops and re-checks every 10 minutes. It deletes only monitor-named files in its marked folder, never the newest. <a href="https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/prune.py">Pruner code</a></p>
+</article>
+<article class="pt report" id="manual-stop" data-point="manual-stop" data-kind="report">
+<header><h3>Pressing Stop in the monitor is a pause</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>It resumes after 10 minutes (a setting; 0 means never). Pause and resume buttons are under Tools &gt; Scripts.</p>
+</article>
+<article class="pt report" id="window-visible" data-point="window-visible" data-kind="report">
+<header><h3>The monitor window stays visible</h3><span class="tag inferred">inferred</span><span class="state">reported</span></header>
+<p>Not minimised to the tray: GNOME may have no tray to restore it from.</p>
+</article>
+<article class="pt report" id="separate-worktree" data-point="separate-worktree" data-kind="report">
+<header><h3>The code sits in a separate checkout</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p><code>~/labutils</code> has uncommitted changes on another branch, so I built in <code>/home/controls/Documents/labutils-obs-monitor/OBS-Monitor</code>. Your empty <code>/home/controls/labutils/OBS-Monitor</code> is untouched; the code lands there on merge.</p>
+</article>
+</section>
+<section class="sec" id="corrections"><header><h2>Corrections and things I noticed</h2><span class="time">about 1 min</span></header>
+<article class="pt report" id="one-obs-correction" data-point="one-obs-correction" data-kind="report">
+<header><h3>Correction: two OBS windows can run at once</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>I said only one could. So the monitor does not take over your everyday OBS, and installing needs no restart. If the everyday OBS, opened later, says "OBS is already running", click "Launch Anyway".</p>
+</article>
+<article class="pt report" id="frame-rate-correction" data-point="frame-rate-correction" data-kind="report">
+<header><h3>Correction: past recordings were 5 frames per second, not 30</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>Their size came from the fixed 2500 kbit/s bitrate.</p>
+</article>
+<article class="pt report" id="pump-readback" data-point="pump-readback" data-kind="report">
+<header><h3>Noticed: pump station reads off while the chamber reads 4.0e-05 mbar</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>System Off, Turbo Off at 0 rpm with a major alarm, Backing Off, inlet 1000 mbar. The UV laser-state channel carries an "undefined value" alarm. Not acted on.</p>
+</article>
+<article class="pt report" id="disk-space" data-point="disk-space" data-kind="report">
+<header><h3>Noticed: the disk is 93% full</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>33 GB free of 467 GB. <code>~/Videos</code> holds 8 old everyday-OBS recordings, 30.5 GB (largest 21.7 GB). I deleted nothing.</p>
+</article>
+<article class="pt report" id="public-repo" data-point="public-repo" data-kind="report">
+<header><h3>Noticed: the branch is on a public repo</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>Code only: channel names and paths, no addresses or credentials.</p>
+</article>
+</section>
+<section class="sec" id="steps"><header><h2>Steps only you can take</h2></header>
+<div><b>Optional, during the trial:</b> press Record in your everyday OBS for about 30 s, then stop. This is the only way to test the pause on a real recording.</div>
+<div><b>Optional, any time:</b> look at the 30.5 GB of old recordings (Nov 4 to Dec 2) in <code>~/Videos</code> and move or delete what you no longer need. This lists them:<div class="cmd"><pre>ls -lh ~/Videos</pre><button class="mini" data-act="copytext">Copy</button></div></div>
+</section>
+<section class="sec" id="not-checked"><header><h2>Not checked</h2></header><ul><li>Each of these needs OBS running, which is the trial:</li><li>pyepics loading inside the OBS process itself (it loaded in the same system Python that OBS embeds)</li><li>the overlay updating inside OBS</li><li>starting and stopping recording from the script timer (that these are handed to OBS's interface thread is inferred from recall of OBS 26 source, not verified)</li><li>chunk file names</li><li>the encoder honouring the 200 kbit/s cap, and the real GB per day</li><li>the detector firing on a real recording of yours</li><li>both OBS instances capturing the same windows</li><li>no first-run wizard appearing</li><li>behaviour after reboot or logout (no autostart installed; nothing alerts anyone if the monitor stops)</li><li>worker1 CPU load while the camera program acquires at 200 frames per second</li></ul></section>
+<section class="sec" id="links"><header><h2>Links</h2></header><ul><li><a href="https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/README.md">README: what the monitor is and how to use it</a></li><li><a href="https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/HANDOFF.md">HANDOFF: current state and next commands</a></li><li><a href="https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/controller.py">obsmon/controller.py: recording control</a></li><li><a href="https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/channels.py">obsmon/channels.py: EPICS channels and staleness rules</a></li><li><a href="https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/prune.py">obsmon/prune.py: clean-up of old chunks</a></li><li><a href="https://github.com/aaronmarkowitz/labutils/blob/7a2f0aaf954ed35088300053b0985e3992365336/OBS-Monitor/obsmon/adhoc.py">obsmon/adhoc.py: detector for your own recordings</a></li></ul></section>
+<section class="finish" id="finish-sec"><h2>When you are done</h2>
+<p>Press <b>Finish</b>, then write <b>"review answers saved"</b> to Claude in the chat. If the status line says saving failed, press <b>Copy answers</b> and paste the text into the chat instead. Unanswered items stay unanswered; nothing is assumed.</p>
+<div class="actions"><button data-act="copy">Copy answers</button><button class="primary" data-act="finish">Finish</button></div>
+<p id="finished" class="note" hidden></p>
+<textarea id="copybox" hidden aria-label="Your answers as text"></textarea>
+</section>
+</main>
+<script>
+const PAGE = {"id": "2026-12-04-obs-monitor", "title": "OBS Monitor Build", "sha": "7a2f0aa"};
+const KEY = "review-" + PAGE.id;
+const DOC = "review/answers";
+let state = {answers: {}, submittedAt: null};
+let db = null, ref = null, timer = null, dict = null, dictTarget = null;
+const $ = (s, e = document) => e.querySelector(s);
+const POINTS = [...document.querySelectorAll("article.pt[data-point]")].filter(c => c.querySelector("input[type=radio], textarea.words")).map(c => ({
+  id: c.dataset.point, title: c.querySelector("h3").textContent.trim(),
+  options: [...c.querySelectorAll("label.opt")].map(l => ({key: l.querySelector("input").value, label: l.querySelector(".olabel").firstChild.textContent.trim()})),
+  rec: (c.querySelector("label.opt input[data-rec]") || {}).value || null
+}));
+
+function loadLocal(){ try { const t = localStorage.getItem(KEY); if (t) state = JSON.parse(t); } catch (e) {} state.answers = state.answers || {}; }
+function saveLocal(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+function status(m){ const el = $("#save"); if (el) el.textContent = m; }
+function answered(a){ return !!(a && (a.choice || (a.words && a.words.trim()))); }
+
+function render(){
+  let n = 0;
+  for (const p of POINTS){
+    const a = state.answers[p.id] || {};
+    const card = document.querySelector(`[data-point="${p.id}"]`);
+    for (const r of card.querySelectorAll("input[type=radio]")) r.checked = r.value === a.choice;
+    for (const ta of card.querySelectorAll("textarea[data-for]")) if (document.activeElement !== ta) ta.value = a[ta.dataset.field] || "";
+    const done = answered(a); card.classList.toggle("done", done);
+    const old = done && a.sha && a.sha !== PAGE.sha;
+    card.querySelector(".state").textContent = old ? "answered on an older version: check it" : done ? "answered" : "not answered";
+    if (done) n++;
+  }
+  $("#prog").textContent = `${n} of ${POINTS.length} answered`;
+  $("#meter").style.width = (POINTS.length ? 100 * n / POINTS.length : 0) + "%";
+}
+
+function scheduleRemote(){
+  saveLocal();
+  if (!ref){ status("Saved in this browser only. Use Copy answers to send them."); return; }
+  status("Saving...");
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    try {
+      await ref.set({answers: state.answers, submittedAt: state.submittedAt || null, updated: Date.now(), page: PAGE.id, reviewed: PAGE.sha});
+      status("Saved for Claude at " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}));
+    } catch (e) { status("Could not save online (" + (e && e.code || "error") + "). Use Copy answers instead."); }
+  }, 900);
+}
+function setAnswer(id, patch){ state.answers[id] = Object.assign({}, state.answers[id] || {}, patch, {t: Date.now(), sha: PAGE.sha}); render(); scheduleRemote(); }
+
+function answersText(){
+  const L = [`Review answers: ${PAGE.title} (${PAGE.id}, reviewed ${PAGE.sha})` + (state.submittedAt ? `, finished ${state.submittedAt}` : ", not finished")];
+  for (const p of POINTS){
+    const a = state.answers[p.id] || {}; const o = p.options.find(x => x.key === a.choice);
+    L.push("", `${p.title} [${p.id}]`);
+    if (p.options.length) L.push("  answer: " + (o ? o.label + (a.choice === p.rec ? " (recommended)" : "") : "not answered"));
+    if (a.note && a.note.trim()) L.push("  note: " + a.note.trim().replace(/\n/g, "\n        "));
+    if (a.words && a.words.trim()) L.push("  in my words:\n    " + a.words.trim().replace(/\n/g, "\n    "));
+  }
+  return L.join("\n");
+}
+async function copyAnswers(){
+  const text = answersText(), box = $("#copybox"); box.value = text; box.hidden = false;
+  try { await navigator.clipboard.writeText(text); status("Copied. Paste it into the chat with Claude."); }
+  catch (e) { box.focus(); box.select(); status("Copy the selected text in the box at the end of the page."); }
+}
+function finish(){
+  state.submittedAt = new Date().toISOString(); render(); scheduleRemote();
+  const open = POINTS.filter(p => !answered(state.answers[p.id])).map(p => p.title);
+  const f = $("#finished"); f.hidden = false;
+  f.textContent = (open.length ? `Still unanswered: ${open.join("; ")}. ` : "Everything is answered. ") + 'Now write "review answers saved" to Claude in the chat.';
+  f.scrollIntoView({block: "nearest"});
+}
+async function copyText(btn){
+  const t = btn.dataset.copy || (btn.closest(".cmd") && btn.closest(".cmd").querySelector("pre").textContent) || "";
+  try { await navigator.clipboard.writeText(t); btn.textContent = "Copied"; } catch (e) { btn.textContent = "Select it"; }
+  setTimeout(() => btn.textContent = "Copy", 1600);
+}
+function useDraft(btn){
+  const card = btn.closest("article.pt"), ta = card.querySelector("textarea.words"), src = card.querySelector(".draft");
+  if (ta && src && !ta.value.trim()){ ta.value = src.innerText.trim(); setAnswer(card.dataset.point, {words: ta.value}); }
+}
+async function toggleMic(btn){
+  if (!dict) return;
+  const ta = btn.closest(".boxhead").nextElementSibling;
+  if (dictTarget === ta){ try { await dict.stop(); } catch (e) {} return; }
+  dictTarget = ta; btn.textContent = "Stop";
+  try { await dict.start(); } catch (e) { dictTarget = null; btn.textContent = "Dictate"; status(e && e.code === "not_granted" ? "Dictation is off for this page; typing works." : "Dictation did not start."); }
+}
+function wire(){
+  document.addEventListener("change", e => { const r = e.target; if (r.type === "radio" && r.closest("article.pt")) setAnswer(r.name, {choice: r.value}); });
+  document.addEventListener("input", e => { const t = e.target; if (t.tagName === "TEXTAREA" && t.dataset.for) setAnswer(t.dataset.for, {[t.dataset.field]: t.value}); });
+  document.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.act === "copy") copyAnswers(); else if (b.dataset.act === "finish") finish();
+    else if (b.dataset.act === "copytext") copyText(b); else if (b.dataset.act === "draft") useDraft(b);
+    else if (b.dataset.act === "mic") toggleMic(b);
+  });
+}
+async function connect(){
+  try { db = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch (e) { db = null; }
+  try { dict = window.claude && window.claude.use ? await window.claude.use("dictation") : null; } catch (e) { dict = null; }
+  if (dict){
+    for (const b of document.querySelectorAll("[data-act=mic]")) b.hidden = false;
+    dict.onFinal(({text}) => { if (!dictTarget) return; const ta = dictTarget; ta.value = (ta.value ? ta.value.replace(/\s*$/, " ") : "") + text; setAnswer(ta.dataset.for, {[ta.dataset.field]: ta.value}); });
+    dict.onState(({state: s}) => { if (s === "idle"){ dictTarget = null; for (const b of document.querySelectorAll("[data-act=mic]")) b.textContent = "Dictate"; } });
+  }
+  if (!db){ status("Saved in this browser only. Use Copy answers to send them."); return; }
+  ref = db.doc(DOC);
+  try {
+    const snap = await ref.get();
+    if (snap.exists){
+      const remote = snap.data() || {};
+      for (const [id, a] of Object.entries(remote.answers || {})){ const mine = state.answers[id]; if (!mine || (a.t || 0) > (mine.t || 0)) state.answers[id] = a; }
+      state.submittedAt = state.submittedAt || remote.submittedAt || null; saveLocal(); render();
+    }
+    status("Connected: your answers save for Claude as you go.");
+  } catch (e) { status("Could not reach the saved answers (" + (e && e.code || "error") + "). Use Copy answers."); }
+}
+loadLocal(); render(); wire(); connect();
+</script>
