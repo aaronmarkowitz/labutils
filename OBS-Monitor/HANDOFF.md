@@ -3,8 +3,9 @@
 ## §0 Current state (2026-12-04)
 
 **Branch** `feat/obs-monitor` (pushed) (worktree `/home/controls/Documents/labutils-obs-monitor`, code in
-`OBS-Monitor/`). Not merged. Nothing installed: `~/.config/obs-monitor`, `~/Videos/monitor`,
-autostart are all absent; the everyday OBS config `~/.config/obs-studio` was never written.
+`OBS-Monitor/`). Not merged. Installed for the trial: `~/.config/obs-monitor` (monitor OBS config, `--capture window
+--chunk-minutes 5`), `~/Videos/monitor/` (+ marker). No autostart. The everyday OBS config
+`~/.config/obs-studio` was never written.
 
 **Done and verified (offline / read-only)**
 - conda env `obs-monitoring` (py 3.9.23, pyepics 3.5.8, numpy 2.0.2). Loaded into `/usr/bin/python3`
@@ -38,6 +39,30 @@ autostart are all absent; the everyday OBS config `~/.config/obs-studio` was nev
 6. Ad hoc detector fires when the everyday OBS records; monitor resumes 15 s after.
 7. Both OBS instances capture the same windows; capture survives the camera window being covered.
 8. Monitor OBS starts without a first-run wizard (global.ini seeded with FirstRun=true).
+
+## Trial log (2026-12-04, Alma's go-ahead via review page; monitor running since 16:28 with restarts)
+Measured (each from a tool result this session):
+- EPICS reader inside OBS needs `LD_PRELOAD` of libpython (OBS 26 dlopens it RTLD_LOCAL; without it
+  `_ctypes ... undefined symbol: PyFloat_Type`). Fixed in `run_monitor_obs.sh`.
+- Chunking: controller splits on time, prunes, restarts; split gap 14-20 s (stop latency).
+  Chunk names match the pruner pattern. x264 log: VBR, crf 30, fps 2.
+- Window capture (XComposite) froze under llvmpipe (no hardware GL: Mesa 20.3.5 does not know the
+  Raptor Lake GPU 0xa782; Xorg "Refusing to try glamor on llvmpipe"): camera area changed in 7/601
+  frames. Screen capture (XSHM): 113/601 and 122/601. Window capture + script re-applying the source
+  settings every 1 s: 281/601 and 276/601, works with the window covered (Alma: windows will normally
+  be covered on the same workspace). Windows' own images verified live with `xwd -id`.
+- Data rate: 640x360 cap 200: 843 KB and 822 KB per 5 min (~22 kbit/s, 0.24 GB/day).
+  1920x1350 cap 800, window capture: 3.25 MB and 3.23 MB per 5 min (~87 kbit/s, 0.94 GB/day).
+  Camera settings text readable at 1920x1350 (Exp 0.10 ms, FPS 30 set / 18.1 measured, ROI).
+- Memory: monitor OBS RSS 588 MB at 12 s -> 1041 MB at 11 min; Xorg 549 -> 582 MB. Trend sampling
+  (30 s x 15 min) running after the 17:03:56 restart: decide leak vs warm-up from it.
+- Two monitors ran at once for ~1 min (SIGINT mid-split was ignored, then relaunch); fixed with a
+  single-instance guard in `run_monitor_obs.sh`.
+- Servo flags RAILED / NOT TRACKING added (no EPICS channel reports trap-laser controller power).
+  Live: X (off per Alma) NOT TRACKING x12, Z (on) x2.7. CTL output = gain x error within 1% on both
+  axes (Isat filter ~unit DC gain here): low DC loop gain, modulation not acting, or calibration -
+  undetermined (Alma suspects calibration).
+- TurboLab page shows turbo 1200 Hz / 19.2 W while EPICS says Turbo Off 0 rpm: poller mapping suspect.
 
 ## Next (trial — needs Alma's go)
 ```
