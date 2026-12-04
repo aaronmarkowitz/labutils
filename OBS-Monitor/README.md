@@ -27,8 +27,9 @@ Laser Z 0.053 mW (set 0.020)  servo ON
 UV OFF [UDF INVALID]  emitting OFF
 ```
 Pump status (turbo/backing/system) is deliberately not on the overlay: the EPICS values disagreed with
-the TurboLab page, so the TurboLab window crop in the band is the record for the pumps. After 10 s off
-setpoint a servo line gains `NOT TRACKING x<P/P_set>`; `RAILED` when the servo output is at its limit.
+the TurboLab page, so the TurboLab window crop in the band is the record for the pumps. A servo line gains
+`RAILED` when the servo output is at its limit. `NOT TRACKING x<P/P_set>` exists but is off
+(`SHOW_NOT_TRACKING` in `obsmon/channels.py`): the ISS loop is proportional-only, so a steady offset is normal.
 
 Laser power = `Y1:DMD-LASER_PO{X,Z}_OUT16 / Y1:AUX-ISS_{X,Z}_CAL` (counts / counts-per-mW, as in
 `scripts/engage_intensity_servo_x.sh`); `set` = `ISS_{X,Z}_SETPOINT_MW`. Flags that replace or follow

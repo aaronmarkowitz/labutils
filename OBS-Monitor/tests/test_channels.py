@@ -109,7 +109,14 @@ def _flag_snap(since, **over):
     return s
 
 
-def test_live_state_flags_both_axes_after_hold_time():
+def test_not_tracking_is_off_by_default():
+    s = _flag_snap({"x": NOW - 100, "z": NOW - 100})
+    assert "NOT TRACKING" not in format_overlay(s, NOW)
+
+
+def test_live_state_flags_both_axes_after_hold_time(monkeypatch):
+    import obsmon.channels as ch
+    monkeypatch.setattr(ch, "SHOW_NOT_TRACKING", True)
     s = _flag_snap({"x": NOW - TRACK_HOLD_S - 1, "z": NOW - TRACK_HOLD_S - 1})
     lines = format_overlay(s, NOW).split("\n")
     assert lines[2] == "Laser X 0.012 mW (set 0.001)  NOT TRACKING x12"
@@ -118,7 +125,9 @@ def test_live_state_flags_both_axes_after_hold_time():
 
 
 @pytest.mark.control
-def test_no_flag_before_hold_time_or_when_on_setpoint():
+def test_no_flag_before_hold_time_or_when_on_setpoint(monkeypatch):
+    import obsmon.channels as ch
+    monkeypatch.setattr(ch, "SHOW_NOT_TRACKING", True)
     assert servo_flags(_flag_snap({"x": NOW - 2}), "x", NOW) == ""                 # bad for only 2 s
     on = _flag_snap({"x": NOW - 100}, pox=Reading(True, 2.6, NOW))               # 2.6 counts = 0.0010 mW
     assert tracking_ratio(on.readings, "x") is None and servo_flags(on, "x", NOW) == ""

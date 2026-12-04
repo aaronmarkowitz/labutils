@@ -77,6 +77,9 @@ RAIL_FRAC = 0.98
 TRACK_REL = 0.20        # fraction of the setpoint
 TRACK_ABS_MW = 0.002    # floor, mW: setpoints near the photodiode background are not judged finer
 TRACK_HOLD_S = 10.0
+# Off since 2026-12-04 (Alma): after recalibration the read power is trusted; the residual offset is
+# the proportional-only ISS loop (no integrator), not a fault. RAILED stays on.
+SHOW_NOT_TRACKING = False
 # Widest line that clears the TurboLab crop: at font 34 (DejaVu Sans Mono, ~20.5 px per character,
 # measured 22.9 px at font 38 on 2026-12-04) the crop starts at x = 1285 and the text at x = 20.
 MAX_CHARS = 58
@@ -205,7 +208,7 @@ def servo_flags(snap: Snapshot, axis: str, now: float) -> str:
         flags.append("RAILED")
     since = (snap.off_setpoint_since or {}).get(axis)
     ratio = tracking_ratio(snap.readings, axis)
-    if since is not None and ratio is not None and now - since >= TRACK_HOLD_S:
+    if SHOW_NOT_TRACKING and since is not None and ratio is not None and now - since >= TRACK_HOLD_S:
         flags.append("NOT TRACKING x{:.2g}".format(ratio) if ratio != float("inf") else "NOT TRACKING")
     return ("  " + " ".join(flags)) if flags else ""
 
