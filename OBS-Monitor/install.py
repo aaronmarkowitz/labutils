@@ -70,7 +70,7 @@ def _item(i, name, x, y, sx=1.0, sy=None):
             "scale": {"x": sx, "y": sy if sy is not None else sx}, "scale_filter": "disable", "visible": True}
 
 
-def scene_collection(windows, record_dir):
+def scene_collection(windows, record_dir, chunk_minutes=30):
     pump_w = 1920 - PUMP_CROP["cut_left"] - PUMP_CROP["cut_right"]       # 920 px
     pump_scale = (CANVAS[0] - CANVAS[0] * CAMERA_SCALE) / pump_w          # fit the 480 px right column
     sources = [
@@ -83,7 +83,7 @@ def scene_collection(windows, record_dir):
         _source("text_ft2_source", "Status overlay",
                 {"text": "starting...", "color1": 4294967295, "color2": 4294967295,
                  "outline": False, "drop_shadow": False,
-                 "font": {"face": "DejaVu Sans Mono", "flags": 0, "size": 44, "style": "Book"}}),
+                 "font": {"face": "DejaVu Sans Mono", "flags": 0, "size": 38, "style": "Book"}}),
     ]
     items = [_item(1, "Overlay background", 0, OVERLAY_Y - 7),
              _item(2, "Camera", 0, 0, CAMERA_SCALE),
@@ -96,7 +96,8 @@ def scene_collection(windows, record_dir):
         "saved_projectors": [], "scaling_enabled": False, "scaling_level": 0,
         "scaling_off_x": 0.0, "scaling_off_y": 0.0, "scene_order": [{"name": "Monitor"}],
         "sources": sources, "transition_duration": 300, "transitions": [],
-        "modules": {"scripts-tool": [{"path": SCRIPT, "settings": {"record_dir": record_dir}}],
+        "modules": {"scripts-tool": [{"path": SCRIPT, "settings": {"record_dir": record_dir, "yield_to_adhoc": False,
+                                                                  "chunk_minutes": chunk_minutes}}],
                     "output-timer": {}, "auto-scene-switcher": {"active": False, "switches": []}},
     }
 
@@ -160,7 +161,7 @@ PreviewEnabled=false
 """
 
 
-def render(root, record_dir, windows):
+def render(root, record_dir, windows, chunk_minutes=30):
     """Return {path: text} for every file of the install."""
     obs_dir = os.path.join(root, "obs-studio")
     return {
@@ -169,7 +170,7 @@ def render(root, record_dir, windows):
         os.path.join(obs_dir, "basic", "profiles", "Monitor", "recordEncoder.json"):
             json.dumps(RECORD_ENCODER, indent=4),
         os.path.join(obs_dir, "basic", "scenes", "Monitor.json"):
-            json.dumps(scene_collection(windows, record_dir), indent=4),
+            json.dumps(scene_collection(windows, record_dir, chunk_minutes), indent=4),
     }
 
 
@@ -193,6 +194,7 @@ def main(argv=None):
     ap.add_argument("--record-dir", default=DEFAULT_RECORD_DIR)
     ap.add_argument("--dry-run", action="store_true", help="render into a temp dir only")
     ap.add_argument("--force", action="store_true", help="overwrite (backing up) an existing install")
+    ap.add_argument("--chunk-minutes", type=int, default=30, help="chunk length (the trial uses 5)")
     a = ap.parse_args(argv)
 
     root = os.path.abspath(os.path.expanduser(a.root))
@@ -206,7 +208,7 @@ def main(argv=None):
     elif monitor_instance_running(root):
         sys.exit("refusing: the monitor OBS is running; quit it first (it rewrites its config on exit)")
 
-    files = render(root, a.record_dir, windows)
+    files = render(root, a.record_dir, windows, a.chunk_minutes)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     clashes = [p for p in files if os.path.exists(p)]
     if clashes and not a.force:

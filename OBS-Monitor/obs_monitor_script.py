@@ -70,15 +70,15 @@ class _Api:
 
 # ------------------------------------------------------------------ OBS script API
 def script_description():
-    return ("MAST-QG monitor: EPICS status overlay (vacuum, trap lasers, UV laser), "
-            "chunked low-rate recording with pruning, yields to ad hoc recordings in another OBS.")
+    return ("MAST-QG monitor: EPICS status overlay (vacuum, trap lasers + intensity servos, UV laser), "
+            "chunked low-rate recording with pruning; optionally stops while another OBS records.")
 
 
 def script_defaults(settings):
     obs.obs_data_set_default_bool(settings, "enabled", True)
     obs.obs_data_set_default_int(settings, "chunk_minutes", 30)
     obs.obs_data_set_default_int(settings, "auto_resume_minutes", 10)
-    obs.obs_data_set_default_bool(settings, "yield_to_adhoc", True)
+    obs.obs_data_set_default_bool(settings, "yield_to_adhoc", False)   # Alma 2026-12-04: record through ad hoc clips
     obs.obs_data_set_default_string(settings, "record_dir", "~/Videos/monitor")
     obs.obs_data_set_default_int(settings, "cap_gb", 20)
     obs.obs_data_set_default_int(settings, "floor_gb", 15)

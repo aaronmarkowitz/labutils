@@ -19,6 +19,13 @@ Liveness rules (why they differ per group)
 
 Laser power is shown as PO{X,Z}_INMON / ISS_{X,Z}_CAL, the same conversion
 scripts/engage_intensity_servo_x.sh uses (cal factor in counts per mW).
+
+Intensity-servo state (rule taken from scripts/{engage,disengage}_intensity_servo_{x,z}.sh):
+  ON       SWITCH<a>_1_1 == 1 (CTL<a> output routed to IMOD<a>), CTL<a>_GAIN != 0,
+           CTL<a>_LIMIT > 0, and CTL<a>_SWSTR shows both IN and OT (input, output on)
+  OFF      SWITCH<a>_1_1 == 0 (modulator back on the particle path; disengage step 3)
+  RAMPING  0 < SWITCH<a>_1_1 < 1 (the SWITCH matrix is mid-ramp)
+  PARTIAL  switch routed but another condition fails; the failing ones are named
 """
 from dataclasses import dataclass
 from typing import Dict, Optional
@@ -46,6 +53,12 @@ CHANNELS: Dict[str, tuple] = {
     "uv_emitting":    (AUX + "UVD_EMITTING", True),
     "uv_uptime":      (AUX + "UVD_UPTIME", False),
 }
+for _a in ("x", "z"):
+    _A = _a.upper()
+    CHANNELS[_a + "_switch"] = (DMD + "LASER_SWITCH{}_1_1".format(_A), False)
+    CHANNELS[_a + "_gain"] = (DMD + "LASER_CTL{}_GAIN".format(_A), False)
+    CHANNELS[_a + "_limit"] = (DMD + "LASER_CTL{}_LIMIT".format(_A), False)
+    CHANNELS[_a + "_swstr"] = (DMD + "LASER_CTL{}_SWSTR".format(_A), True)
 
 VAC_POLLER_SCRIPT = "run_leybold_turbolab.py"   # matched against argv[1] of a python process
 UV_STALE_S = 150.0      # UVD_UPTIME is rewritten every 60 s (measured); 2.5 periods = stale
@@ -114,8 +127,33 @@ def laser_power(snap: Snapshot, axis: str, now: float) -> str:
     return "{} ({})".format(p, s)
 
 
+def servo_state(snap: Snapshot, axis: str) -> str:
+    sw, g, lim, st = (_get(snap, axis + k) for k in ("_switch", "_gain", "_limit", "_swstr"))
+    if not all(r.connected and r.value is not None for r in (sw, g, lim, st)):
+        return "servo n/c"
+    try:
+        swv, gv, limv = float(sw.value), float(g.value), float(lim.value)
+    except (TypeError, ValueError):
+        return "servo ?"
+    if swv == 0.0:
+        return "servo OFF"
+    if 0.0 < swv < 1.0:
+        return "servo RAMPING"
+    tokens = {t.strip() for t in str(st.value).split(",")}
+    fails = []
+    if swv != 1.0:
+        fails.append("switch {:g}".format(swv))
+    if gv == 0.0:
+        fails.append("gain 0")
+    if limv <= 0.0:
+        fails.append("limit 0")
+    if not {"IN", "OT"} <= tokens:
+        fails.append("in/out off")
+    return "servo ON" if not fails else "servo PARTIAL: " + ", ".join(fails)
+
+
 def format_overlay(snap: Snapshot, now: Optional[float] = None) -> str:
-    """Five lines, each <= ~70 characters so they stay legible at 640x360 output."""
+    """Six lines, each <= ~70 characters so they stay legible at 640x360 output."""
     now = time.time() if now is None else now
     clock = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(now))
     if snap.sampled_at == 0:
@@ -135,11 +173,12 @@ def format_overlay(snap: Snapshot, now: Optional[float] = None) -> str:
         # pump status enums carry a STATE alarm whenever a pump is off; the word says it already
         fmt(snap, "turbo_status", alarms=False), fmt(snap, "turbo_rpm", "{:.0f}", " rpm"),
         fmt(snap, "backing_status", alarms=False), fmt(snap, "system_status", alarms=False))
-    line4 = "Laser X {}  Z {}".format(laser_power(snap, "x", now), laser_power(snap, "z", now))
+    line4x = "Laser X {}  {}".format(laser_power(snap, "x", now), servo_state(snap, "x"))
+    line4z = "Laser Z {}  {}".format(laser_power(snap, "z", now), servo_state(snap, "z"))
 
     uv_ref = snap.uv_uptime_changed_at or snap.reader_started_at
     uv_stale = now - uv_ref > UV_STALE_S
     line5 = "UV {}  emitting {}".format(fmt(snap, "uv_state"), fmt(snap, "uv_emitting"))
     if uv_stale:
         line5 += "  UV SERVICE STALE"
-    return "\n".join([line1, line2, line3, line4, line5])
+    return "\n".join([line1, line2, line3, line4x, line4z, line5])

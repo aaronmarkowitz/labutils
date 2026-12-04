@@ -16,6 +16,11 @@ def healthy(**over):
         "x_set": Reading(True, 0.001, NOW - 1e6), "z_set": Reading(True, 0.02, NOW - 1e6),
         "uv_state": Reading(True, "OFF", NOW - 1, 3, 17), "uv_emitting": Reading(True, "OFF", NOW - 1),
         "uv_uptime": Reading(True, 2.75e6, NOW - 1),
+        # values read live 2026-12-04: both servos engaged
+        "x_switch": Reading(True, 1.0, NOW), "x_gain": Reading(True, -10.0, NOW),
+        "x_limit": Reading(True, 3000.0, NOW), "x_swstr": Reading(True, "IN,OF,1,6,LT,OT,DC", NOW),
+        "z_switch": Reading(True, 1.0, NOW), "z_gain": Reading(True, -10.0, NOW),
+        "z_limit": Reading(True, 10000.0, NOW), "z_swstr": Reading(True, "IN,OF,1,6,LT,OT,DC", NOW),
     }
     r.update(over)
     return r
@@ -29,12 +34,13 @@ def snap(readings=None, poller=True, uv_changed=NOW - 5):
 def test_healthy_text_values_and_width():
     t = format_overlay(snap(), NOW)
     lines = t.split("\n")
-    assert len(lines) == 5
+    assert len(lines) == 6
     assert "chamber 4.0e-05" in lines[1] and "foreline 1.1e+00" in lines[1]
     assert "0 rpm [LOLO MAJOR]" in lines[2]
     # 30 counts / 2558.5 counts/mW = 0.0117 mW; 1050 / 19723.9 = 0.0532 mW
-    assert "X 0.012 mW (set 0.001)" in lines[3] and "Z 0.053 mW (set 0.020)" in lines[3]
-    assert "UV OFF [UDF INVALID]" in lines[4] and "STALE" not in t and "DOWN" not in t
+    assert lines[3] == "Laser X 0.012 mW (set 0.001)  servo ON"
+    assert lines[4] == "Laser Z 0.053 mW (set 0.020)  servo ON"
+    assert "UV OFF [UDF INVALID]" in lines[5] and "STALE" not in t and "DOWN" not in t
     assert max(len(l) for l in lines) <= 72
 
 
@@ -46,9 +52,9 @@ def test_dead_vacuum_poller_is_flagged():
 @pytest.mark.control
 def test_old_laser_inmon_is_stale_but_old_setpoint_is_not():
     r = healthy(pox=Reading(True, 30.0, NOW - LASER_STALE_S - 1))
-    line = format_overlay(snap(r), NOW).split("\n")[3]
-    assert line.startswith("Laser X STALE (set 0.001)")
-    assert "Z 0.053 mW" in line   # the weeks-old cal/setpoint timestamps do not make Z stale
+    lines = format_overlay(snap(r), NOW).split("\n")
+    assert lines[3].startswith("Laser X STALE (set 0.001)")
+    assert "Z 0.053 mW" in lines[4]   # the weeks-old cal/setpoint timestamps do not make Z stale
 
 
 @pytest.mark.control
@@ -70,3 +76,24 @@ def test_reader_stall_and_connecting():
     assert "READER STALLED 120 s" in format_overlay(s, NOW)
     s.sampled_at = 0
     assert "connecting" in format_overlay(s, NOW)
+
+
+def _servo(**kw):
+    from obsmon.channels import servo_state
+    r = healthy(**{k: Reading(True, v, NOW) for k, v in kw.items()})
+    return servo_state(snap(r), "x")
+
+
+def test_servo_states_follow_engage_and_disengage_scripts():
+    assert _servo() == "servo ON"
+    assert _servo(x_switch=0.0, x_gain=0.0, x_limit=0.0) == "servo OFF"     # after disengage script
+    assert _servo(x_switch=0.4) == "servo RAMPING"
+
+
+@pytest.mark.control
+def test_servo_partial_names_each_failing_condition():
+    assert _servo(x_gain=0.0) == "servo PARTIAL: gain 0"
+    assert _servo(x_limit=0.0, x_swstr="IN,OF,1,6,LT,DC") == "servo PARTIAL: limit 0, in/out off"
+    r = healthy(x_gain=Reading(False))
+    from obsmon.channels import servo_state
+    assert servo_state(snap(r), "x") == "servo n/c"

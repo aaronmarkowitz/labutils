@@ -41,7 +41,7 @@ values: `n/c` (not connected), `STALE`, `VACUUM POLLER DOWN - values frozen`, `U
 | Chunk | 30 min | script settings |
 | Keep at most | 20 GB (1 GB = 1e9 B) of monitor chunks | script settings |
 | Keep free on `/` | 15 GB; below that after pruning, the monitor **stops** (DISK_LOW) and re-checks every 10 min | script settings |
-| Ad hoc | monitor stops while another OBS records ≥ 3 s, restarts 15 s after it ends (toggle in settings) | script settings |
+| Ad hoc | records straight through ad hoc clips (Alma, 2026-12-04). Optional setting "Stop while another OBS is recording": stops after ≥ 3 s, restarts 15 s after it ends | script settings |
 | Manual stop | treated as a pause; auto-resume after 10 min (0 = never) | script settings |
 
 Budget estimate (not yet measured): ≤ 200 + 32 kbit/s → ≤ 2.5 GB/day upper bound, so 20 GB ≈ 8+ days.
