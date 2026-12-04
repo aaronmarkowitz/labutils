@@ -92,6 +92,7 @@ All paths verified 2026-09-10.
 | `cameras/dualcam_fast.py` | High-rate dual-camera GUI. FPS control commands a **fixed hardware frame rate** (IDS `is_SetFrameRate`, Thorlabs `frame_rate_control_value`), clamps exposure to the frame period, re-applies after every ROI change; display refresh decoupled at `DISPLAY_FPS_CAP` (30), IDS ring depth `IDS_RING_BUFFERS` (12). Writes `_timestamps.npy` (software), `_hwclock.npz` (hardware frame counter + device timestamp), and the schema-v2 `.json` sidecar. **Software dequeue jitter is OS scheduling noise — analysis should prefer the hardware clock.** |
 | `cameras/video_metadata.py` | JSON video-sidecar writer (stdlib-only): measured_fps, n_frames, duration, ROI |
 | `epics/run_leybold_turbolab.py` | Leybold turbo pump monitoring via EPICS |
+| `OBS-Monitor/` | Continuous low-data OBS recording (second OBS instance, own config root) with a read-only EPICS overlay (vacuum, trap lasers, UV); chunking, pruning, yields to ad hoc OBS recordings. Env `obs-monitoring`. Start at `OBS-Monitor/README.md`. |
 | `fetch_nds2_data.py` | NDS2 data fetching (server `192.168.1.11:8088`) |
 | `scripts/dipole/upload_sense_matrix.py` | Upload a SENSE matrix to EPICS from pipeline step_01 HDF5. Also force-enables the input filter modules feeding each written column — a zeroed input silently deletes a W column, collapsing PARTICLE_X/Y onto one mode. |
 | `scripts/dipole/verify_particle_equipartition.py` | Validate a deployed SENSE matrix on recorded PARTICLE_X/Y/Z |

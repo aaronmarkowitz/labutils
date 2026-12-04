@@ -1,0 +1,215 @@
+"""OBS 26 script for the monitor OBS instance (load it only in the Monitor scene collection).
+
+* Overlay: polls the vacuum, trap-laser and UV-laser EPICS channels read-only on a
+  background thread (obsmon.reader) and writes them into the text source
+  "Status overlay" once a second.
+* Recording: obsmon.controller keeps recording in `chunk_minutes` chunks, prunes old
+  chunks (obsmon.prune) before each start, stops if the free-space floor cannot be
+  met, and yields while another OBS instance is recording (obsmon.adhoc).
+
+OBS 26 runs scripts in the system libpython3.9; this file puts the obs-monitoring
+conda env's site-packages (pyepics) and this directory on sys.path first.
+Override the env location with the OBSMON_SITE environment variable.
+"""
+import os
+import shutil
+import sys
+import time
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_SITE = os.environ.get("OBSMON_SITE",
+                       os.path.expanduser("~/.conda/envs/obs-monitoring/lib/python3.9/site-packages"))
+for _p in (_SITE, _HERE):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import obspython as obs  # noqa: E402
+from obsmon import adhoc, channels, controller, prune  # noqa: E402
+
+_state = {"reader": None, "ctl": None, "loaded_at": None, "frontend_ready": False,
+          "settings": {}, "last_text": None, "warned_source": False}
+
+
+def _log(msg):
+    print(time.strftime("%H:%M:%S ") + msg)
+
+
+class _Api:
+    """The controller's view of OBS. Only start/stop recording are frontend calls."""
+
+    def recording_active(self):
+        return obs.obs_frontend_recording_active()
+
+    def start_recording(self):
+        obs.obs_frontend_recording_start()
+
+    def stop_recording(self):
+        obs.obs_frontend_recording_stop()
+
+    def adhoc_active(self):
+        return adhoc.other_obs_recording(os.getpid())
+
+    def log(self, msg):
+        _log(msg)
+
+    def prune(self):
+        s = _state["settings"]
+        d = os.path.expanduser(s["record_dir"])
+        try:
+            plan = prune.prune(d, s["cap_gb"], s["floor_gb"], log=_log)
+            return plan.floor_met
+        except prune.PruneRefused as e:
+            _log("[obsmon] prune refused ({}); checking free space only".format(e))
+            probe = d if os.path.isdir(d) else os.path.expanduser("~")
+            return shutil.disk_usage(probe).free >= s["floor_gb"] * prune.GB
+        except Exception as e:  # never let a pruning bug kill the timer
+            _log("[obsmon] prune error {!r}".format(e))
+            return True
+
+
+# ------------------------------------------------------------------ OBS script API
+def script_description():
+    return ("MAST-QG monitor: EPICS status overlay (vacuum, trap lasers, UV laser), "
+            "chunked low-rate recording with pruning, yields to ad hoc recordings in another OBS.")
+
+
+def script_defaults(settings):
+    obs.obs_data_set_default_bool(settings, "enabled", True)
+    obs.obs_data_set_default_int(settings, "chunk_minutes", 30)
+    obs.obs_data_set_default_int(settings, "auto_resume_minutes", 10)
+    obs.obs_data_set_default_bool(settings, "yield_to_adhoc", True)
+    obs.obs_data_set_default_string(settings, "record_dir", "~/Videos/monitor")
+    obs.obs_data_set_default_int(settings, "cap_gb", 20)
+    obs.obs_data_set_default_int(settings, "floor_gb", 15)
+    obs.obs_data_set_default_string(settings, "text_source", "Status overlay")
+
+
+def script_properties():
+    p = obs.obs_properties_create()
+    obs.obs_properties_add_bool(p, "enabled", "Monitor enabled")
+    obs.obs_properties_add_int(p, "chunk_minutes", "Chunk length (min)", 1, 240, 1)
+    obs.obs_properties_add_int(p, "auto_resume_minutes", "Auto-resume after manual stop (min, 0 = never)", 0, 1440, 1)
+    obs.obs_properties_add_bool(p, "yield_to_adhoc", "Stop while another OBS is recording")
+    obs.obs_properties_add_text(p, "record_dir", "Recording folder (must match the profile)", obs.OBS_TEXT_DEFAULT)
+    obs.obs_properties_add_int(p, "cap_gb", "Keep at most (GB)", 1, 400, 1)
+    obs.obs_properties_add_int(p, "floor_gb", "Keep free on disk (GB)", 1, 400, 1)
+    obs.obs_properties_add_text(p, "text_source", "Overlay text source", obs.OBS_TEXT_DEFAULT)
+    obs.obs_properties_add_button(p, "pause", "Pause monitor", _on_pause)
+    obs.obs_properties_add_button(p, "resume", "Resume monitor now", _on_resume)
+    return p
+
+
+def script_update(settings):
+    s = {
+        "enabled": obs.obs_data_get_bool(settings, "enabled"),
+        "chunk_minutes": obs.obs_data_get_int(settings, "chunk_minutes"),
+        "auto_resume_minutes": obs.obs_data_get_int(settings, "auto_resume_minutes"),
+        "yield_to_adhoc": obs.obs_data_get_bool(settings, "yield_to_adhoc"),
+        "record_dir": obs.obs_data_get_string(settings, "record_dir"),
+        "cap_gb": obs.obs_data_get_int(settings, "cap_gb"),
+        "floor_gb": obs.obs_data_get_int(settings, "floor_gb"),
+        "text_source": obs.obs_data_get_string(settings, "text_source"),
+    }
+    _state["settings"] = s
+    ctl = _state["ctl"]
+    if ctl is not None:
+        ctl.cfg.chunk_s = 60.0 * s["chunk_minutes"]
+        ctl.cfg.auto_resume_s = 60.0 * s["auto_resume_minutes"]
+        ctl.cfg.yield_to_adhoc = s["yield_to_adhoc"]
+        if _state["frontend_ready"]:
+            ctl.set_enabled(s["enabled"], time.time())
+        else:
+            ctl.enabled = s["enabled"]
+
+
+def script_load(settings):
+    script_update(settings)
+    s = _state["settings"]
+    cfg = controller.Config(chunk_s=60.0 * s["chunk_minutes"], auto_resume_s=60.0 * s["auto_resume_minutes"],
+                            yield_to_adhoc=s["yield_to_adhoc"])
+    _state["ctl"] = controller.Controller(_Api(), cfg, enabled=s["enabled"])
+    _state["loaded_at"] = time.time()
+    try:
+        import epics
+        from obsmon import reader
+        r = reader.ChannelReader(epics)
+        r.start()
+        _state["reader"] = r
+        _log("[obsmon] EPICS reader started (pyepics {} from {})".format(epics.__version__, epics.__file__))
+    except Exception as e:
+        _log("[obsmon] EPICS reader NOT started: {!r}".format(e))
+    obs.obs_frontend_add_event_callback(_on_event)
+    obs.timer_add(_tick, 1000)
+
+
+def script_unload():
+    obs.timer_remove(_tick)
+    r = _state["reader"]
+    if r is not None:
+        r.stop(timeout=5.0)
+        _state["reader"] = None
+
+
+# ------------------------------------------------------------------ callbacks
+def _on_event(event):
+    ctl, now = _state["ctl"], time.time()
+    if ctl is None:
+        return
+    if event == obs.OBS_FRONTEND_EVENT_FINISHED_LOADING:
+        _state["frontend_ready"] = True
+        ctl.on_loaded(now)
+    elif event == obs.OBS_FRONTEND_EVENT_RECORDING_STARTED:
+        ctl.on_recording_started(now)
+    elif event == obs.OBS_FRONTEND_EVENT_RECORDING_STOPPED:
+        ctl.on_recording_stopped(now)
+    elif event == obs.OBS_FRONTEND_EVENT_EXIT:
+        script_unload()
+
+
+def _on_pause(props, prop):
+    if _state["ctl"] is not None:
+        _state["ctl"].request_pause(time.time())
+    return False
+
+
+def _on_resume(props, prop):
+    if _state["ctl"] is not None:
+        _state["ctl"].request_resume(time.time())
+    return False
+
+
+def _tick():
+    now = time.time()
+    ctl = _state["ctl"]
+    # Script added to an already-running OBS: FINISHED_LOADING never fires, so start after 5 s.
+    if ctl is not None and not _state["frontend_ready"] and now - _state["loaded_at"] > 5.0:
+        _state["frontend_ready"] = True
+        ctl.on_loaded(now)
+    if ctl is not None and _state["frontend_ready"]:
+        try:
+            ctl.tick(now)
+        except Exception as e:
+            _log("[obsmon] controller error {!r}".format(e))
+    _update_overlay(now)
+
+
+def _update_overlay(now):
+    r = _state["reader"]
+    if r is None:
+        text = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(now)) + "\nEPICS reader not running (see script log)"
+    else:
+        text = channels.format_overlay(r.snapshot(), now)
+    if text == _state["last_text"]:
+        return
+    src = obs.obs_get_source_by_name(_state["settings"].get("text_source", "Status overlay"))
+    if src is None:
+        if not _state["warned_source"]:
+            _log("[obsmon] text source '{}' not found".format(_state["settings"].get("text_source")))
+            _state["warned_source"] = True
+        return
+    data = obs.obs_data_create()
+    obs.obs_data_set_string(data, "text", text)
+    obs.obs_source_update(src, data)
+    obs.obs_data_release(data)
+    obs.obs_source_release(src)
+    _state["last_text"] = text

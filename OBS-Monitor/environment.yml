@@ -1,0 +1,12 @@
+# Conda env for OBS-Monitor. Create with:
+#   /var/lib/cds-conda/base/bin/conda env create -f environment.yml
+# Python is pinned to 3.9 because OBS 26.1 runs its scripts in the *system* libpython3.9;
+# the OBS script puts this env's site-packages on sys.path so OBS uses this env's pyepics.
+# The pruner and the tests run directly with this env's python.
+name: obs-monitoring
+channels:
+  - conda-forge
+dependencies:
+  - python=3.9
+  - pyepics
+  - pytest

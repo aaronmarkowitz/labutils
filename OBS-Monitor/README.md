@@ -1,0 +1,61 @@
+# OBS-Monitor
+
+Continuous, low-data OBS recording of the MAST-QG experiment (worker1): camera GUI + TurboLab
+page, with a live EPICS overlay of vacuum, trap-laser and UV-laser state, cut into 30-min
+chunks and pruned to a size cap and a free-disk floor.
+
+## How it fits together
+
+| Piece | What it does |
+|---|---|
+| `run_monitor_obs.sh` | Starts a **second, separate OBS instance**: `XDG_CONFIG_HOME=~/.config/obs-monitor obs --multi --profile Monitor --collection Monitor --minimize-to-tray`. The everyday OBS (`~/.config/obs-studio`) is untouched, so its replay buffer and hotkeys keep working. |
+| `install.py` | Writes that instance's config (profile, scene collection with the script attached, global.ini) and creates `~/Videos/monitor/` with the pruner marker `.obs-monitor-dir`. `--dry-run` renders to a temp dir. Refuses the everyday config dir, refuses to overwrite without `--force`, refuses while the monitor OBS runs. |
+| `obs_monitor_script.py` | The OBS script. Overlay text from `obsmon.reader` once a second; recording driven by `obsmon.controller`. Buttons: *Pause monitor*, *Resume monitor now* (Tools → Scripts). |
+| `obsmon/channels.py` | Channel list + overlay formatting + liveness rules (read its docstring). |
+| `obsmon/reader.py` | Background thread, read-only `pyepics` gets every 2 s. Never writes a PV. |
+| `obsmon/controller.py` | Chunking, disk-floor stop, yielding to ad hoc recordings, auto-resume. |
+| `obsmon/adhoc.py` | Detects another OBS recording (its `obs-ffmpeg-mux` child holding the file). |
+| `obsmon/prune.py` | Deletes oldest `monitor_YYYY-MM-DD_hh-mm-ss.mkv` only, only in a dir with the marker, never the newest or anything < 2 min old. `--dry-run`, `--self-test`. |
+
+Overlay text from a live read-only sweep on 2026-12-04 (OBS not involved):
+
+```
+2026-12-04 11:28:32 EST  Vacuum
+P chamber 4.0e-05  foreline 1.1e+00  inlet 1.0e+03 mbar
+Turbo Off 0 rpm [LOLO MAJOR]  Backing Off  System Off
+Laser X 0.012 mW (set 0.001)  Z 0.054 mW (set 0.020)
+UV OFF [UDF INVALID]  emitting OFF
+```
+
+Laser power = `Y1:DMD-LASER_PO{X,Z}_INMON / Y1:AUX-ISS_{X,Z}_CAL` (counts / counts-per-mW, as in
+`scripts/engage_intensity_servo_x.sh`); `set` = `ISS_{X,Z}_SETPOINT_MW`. Flags that replace or follow
+values: `n/c` (not connected), `STALE`, `VACUUM POLLER DOWN - values frozen`, `UV SERVICE STALE`,
+`READER STALLED`, and EPICS alarms as `[STATUS SEVERITY]`.
+
+## Defaults
+
+| Setting | Value | Where |
+|---|---|---|
+| Output | 640×360, 2 fps, x264 "VBR" = CRF 30 capped at 200 kbit/s, keyframe 10 s, mkv | `install.py` (`profile_ini`, `RECORD_ENCODER`) |
+| Audio | none captured; one mono 32 kbit/s silent track (OBS needs ≥1 track) | same |
+| Chunk | 30 min | script settings |
+| Keep at most | 20 GB (1 GB = 1e9 B) of monitor chunks | script settings |
+| Keep free on `/` | 15 GB; below that after pruning, the monitor **stops** (DISK_LOW) and re-checks every 10 min | script settings |
+| Ad hoc | monitor stops while another OBS records ≥ 3 s, restarts 15 s after it ends (toggle in settings) | script settings |
+| Manual stop | treated as a pause; auto-resume after 10 min (0 = never) | script settings |
+
+Budget estimate (not yet measured): ≤ 200 + 32 kbit/s → ≤ 2.5 GB/day upper bound, so 20 GB ≈ 8+ days.
+
+## Requirements
+
+- worker1 with a logged-in X session on `:0` (window capture). Screen never idles (`idle-delay 0`).
+- `dualcam_fast.py` window open and not minimized; the TurboLab page open in Firefox.
+- conda env `obs-monitoring` (`environment.yml`, Python 3.9 to match OBS 26's libpython3.9).
+- If the everyday OBS is started *after* the monitor, it asks "OBS is already running" → *Launch Anyway*.
+
+## Tests
+
+```
+cd OBS-Monitor && ~/.conda/envs/obs-monitoring/bin/python -m pytest -q     # 36 tests, -m control = negative controls
+~/.conda/envs/obs-monitoring/bin/python -m obsmon.prune --self-test
+```
