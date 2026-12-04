@@ -9,9 +9,12 @@ The monitor runs as a *second* OBS (`run_monitor_obs.sh`: XDG_CONFIG_HOME=~/.con
                                                 #   create ~/Videos/monitor/.obs-monitor-dir
   python3 install.py --force                    # overwrite an existing install (old files -> *.bak-<time>)
 
-Window captures are keyed to the live window id + title + class, found with `xwininfo`.
-If the camera GUI is restarted with a different title (the fps is in its title), re-pick the
-window in the monitor OBS (Sources -> Camera -> Properties).
+Camera and Pump are *screen* captures (XSHM) cropped to where the camera GUI and the TurboLab
+page sit right now (`xwininfo` window geometry + `xrandr --listmonitors`). Window capture
+(XComposite) froze under this display's software OpenGL (llvmpipe) in the 2026-12-04 trial: the
+camera area changed in 7 of 601 frames, while the everyday OBS's XSHM recording of 2026-12-02 changed
+in 899 of 899. A screen capture records whatever is on top in that region, so keep the two windows
+where they are and uncovered; if they move, re-run `install.py --force`.
 """
 import argparse
 import json
@@ -33,25 +36,51 @@ SCRIPT = os.path.join(HERE, "obs_monitor_script.py")
 CANVAS = (1920, 1080)
 CAMERA_SCALE = 0.75            # 1920x1057 GUI -> 1440x793, top-left
 OVERLAY_Y = 800                # text block under the camera image
-PUMP_CROP = dict(cut_left=500, cut_right=500, cut_top=500, cut_bot=150)  # as in the everyday scene
+PUMP_INNER = (500, 500, 500, 150)   # left, top, right, bottom crop inside the TurboLab page, as in the everyday scene
 
 
 def find_windows():
-    """{'camera': 'id\\r\\ntitle\\r\\nclass', 'pump': ...} from `xwininfo -root -tree`."""
+    """{'camera': (x, y, w, h), 'pump': (...)} absolute screen geometry from `xwininfo -root -tree`."""
     out = subprocess.run(["xwininfo", "-root", "-tree"], capture_output=True, text=True, timeout=10).stdout
-    rx = re.compile(r'^\s*(0x[0-9a-f]+) "(.*)": \("([^"]*)" "([^"]*)"\)\s+(\d+)x(\d+)')
+    rx = re.compile(r'^\s*0x[0-9a-f]+ "(.*)": \("([^"]*)" "([^"]*)"\)\s+(\d+)x(\d+)\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)')
     found = {}
     for line in out.splitlines():
         m = rx.match(line)
         if not m:
             continue
-        wid, title, inst, _cls, w, h = m.groups()
-        spec = "{}\r\n{}\r\n{}".format(int(wid, 16), title, inst)
+        title, inst, _cls, w, h, x, y = m.groups()
+        geom = (int(x), int(y), int(w), int(h))
         if inst == "dualcam_fast.py" and title.startswith("Dual Camera") and int(w) > 400:
-            found["camera"] = spec
+            found["camera"] = geom
         elif title.startswith("TURBOLAB WebControl"):
-            found["pump"] = spec
+            found["pump"] = geom
     return found
+
+
+def find_monitors():
+    """[(index, x, y, w, h)] from `xrandr --listmonitors`; the index is OBS's XSHM 'screen' number
+    (the everyday scene's screen 1 is HDMI-1 at +0+0, the camera monitor, consistent with this)."""
+    out = subprocess.run(["xrandr", "--listmonitors"], capture_output=True, text=True, timeout=10).stdout
+    mons = []
+    for line in out.splitlines():
+        m = re.match(r"^\s*(\d+): \S+ (\d+)/\d+x(\d+)/\d+\+(\d+)\+(\d+)", line)
+        if m:
+            i, w, h, x, y = map(int, m.groups())
+            mons.append((i, x, y, w, h))
+    return mons
+
+
+def screen_crop(geom, monitors, inner=(0, 0, 0, 0)):
+    """XSHM settings capturing window `geom` (x, y, w, h), further cropped by
+    inner = (left, top, right, bottom) px inside the window."""
+    x, y, w, h = geom
+    for i, mx, my, mw, mh in monitors:
+        if mx <= x < mx + mw and my <= y < my + mh:
+            l, t, r, b = inner
+            return {"screen": i,
+                    "cut_left": max(0, x - mx + l), "cut_top": max(0, y - my + t),
+                    "cut_right": max(0, (mx + mw) - (x + w) + r), "cut_bot": max(0, (my + mh) - (y + h) + b)}
+    raise ValueError("window at {} is on no monitor {}".format(geom, monitors))
 
 
 def _source(sid, name, settings):
@@ -70,16 +99,16 @@ def _item(i, name, x, y, sx=1.0, sy=None):
             "scale": {"x": sx, "y": sy if sy is not None else sx}, "scale_filter": "disable", "visible": True}
 
 
-def scene_collection(windows, record_dir, chunk_minutes=30):
-    pump_w = 1920 - PUMP_CROP["cut_left"] - PUMP_CROP["cut_right"]       # 920 px
+def scene_collection(windows, monitors, record_dir, chunk_minutes=30):
+    cam = screen_crop(windows["camera"], monitors)
+    pump = screen_crop(windows["pump"], monitors, PUMP_INNER)
+    pump_w = windows["pump"][2] - PUMP_INNER[0] - PUMP_INNER[2]          # 920 px
     pump_scale = (CANVAS[0] - CANVAS[0] * CAMERA_SCALE) / pump_w          # fit the 480 px right column
     sources = [
         _source("color_source", "Overlay background",
                 {"color": 4278190080, "width": CANVAS[0], "height": CANVAS[1] - OVERLAY_Y + 7}),
-        _source("xcomposite_input", "Camera",
-                {"capture_window": windows.get("camera", ""), "show_cursor": False}),
-        _source("xcomposite_input", "Pump",
-                dict(capture_window=windows.get("pump", ""), show_cursor=False, **PUMP_CROP)),
+        _source("xshm_input", "Camera", dict(show_cursor=False, **cam)),
+        _source("xshm_input", "Pump", dict(show_cursor=False, **pump)),
         _source("text_ft2_source", "Status overlay",
                 {"text": "starting...", "color1": 4294967295, "color2": 4294967295,
                  "outline": False, "drop_shadow": False,
@@ -161,7 +190,7 @@ PreviewEnabled=false
 """
 
 
-def render(root, record_dir, windows, chunk_minutes=30):
+def render(root, record_dir, windows, monitors, chunk_minutes=30):
     """Return {path: text} for every file of the install."""
     obs_dir = os.path.join(root, "obs-studio")
     return {
@@ -170,7 +199,7 @@ def render(root, record_dir, windows, chunk_minutes=30):
         os.path.join(obs_dir, "basic", "profiles", "Monitor", "recordEncoder.json"):
             json.dumps(RECORD_ENCODER, indent=4),
         os.path.join(obs_dir, "basic", "scenes", "Monitor.json"):
-            json.dumps(scene_collection(windows, record_dir, chunk_minutes), indent=4),
+            json.dumps(scene_collection(windows, monitors, record_dir, chunk_minutes), indent=4),
     }
 
 
@@ -200,15 +229,18 @@ def main(argv=None):
     root = os.path.abspath(os.path.expanduser(a.root))
     if os.path.realpath(os.path.join(root, "obs-studio")) == os.path.realpath(os.path.join(HOME, ".config", "obs-studio")):
         sys.exit("refusing: that is the everyday OBS config")
-    windows = find_windows()
+    windows, monitors = find_windows(), find_monitors()
     for k in ("camera", "pump"):
-        print("{:7s} window: {}".format(k, windows.get(k, "NOT FOUND (pick it in OBS later)").replace("\r\n", " | ")))
+        if k not in windows:
+            sys.exit("refusing: {} window not found on screen (open it, then re-run)".format(k))
+        print("{:7s} window at x,y,w,h = {} -> {}".format(k, windows[k], screen_crop(windows[k], monitors,
+              PUMP_INNER if k == "pump" else (0, 0, 0, 0))))
     if a.dry_run:
         root = tempfile.mkdtemp(prefix="obs-monitor-dryrun-")
     elif monitor_instance_running(root):
         sys.exit("refusing: the monitor OBS is running; quit it first (it rewrites its config on exit)")
 
-    files = render(root, a.record_dir, windows, a.chunk_minutes)
+    files = render(root, a.record_dir, windows, monitors, a.chunk_minutes)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     clashes = [p for p in files if os.path.exists(p)]
     if clashes and not a.force:

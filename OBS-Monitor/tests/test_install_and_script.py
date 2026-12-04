@@ -11,12 +11,27 @@ import pytest
 import install
 from obsmon import prune
 
-WINDOWS = {"camera": "46137350\r\nDual Camera Fast (200 fps) — dualcam_fast\r\ndualcam_fast.py",
-           "pump": "98566285\r\nTURBOLAB WebControl — Mozilla Firefox\r\nNavigator"}
+# geometry read live on worker1, 2026-12-04 (xwininfo absolute position, xrandr --listmonitors)
+WINDOWS = {"camera": (0, 23, 1920, 1057), "pump": (1920, 27, 1920, 1053)}
+MONITORS = [(0, 1920, 0, 1920, 1080), (1, 0, 0, 1920, 1080)]   # 0: DP-2 right, 1: HDMI-1 left
 
 
 def rendered(tmp_path):
-    return install.render(str(tmp_path), "/home/controls/Videos/monitor", WINDOWS)
+    return install.render(str(tmp_path), "/home/controls/Videos/monitor", WINDOWS, MONITORS)
+
+
+def test_screen_crops_match_window_geometry():
+    cam = install.screen_crop(WINDOWS["camera"], MONITORS)
+    assert cam == {"screen": 1, "cut_left": 0, "cut_top": 23, "cut_right": 0, "cut_bot": 0}
+    pump = install.screen_crop(WINDOWS["pump"], MONITORS, install.PUMP_INNER)
+    # same region as the everyday scene's window crop: x 500..1420 and y 527..930 on DP-2
+    assert pump == {"screen": 0, "cut_left": 500, "cut_top": 527, "cut_right": 500, "cut_bot": 150}
+
+
+@pytest.mark.control
+def test_screen_crop_refuses_offscreen_window():
+    with pytest.raises(ValueError):
+        install.screen_crop((5000, 0, 100, 100), MONITORS)
 
 
 def test_profile_filename_matches_pruner_pattern(tmp_path):
