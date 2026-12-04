@@ -37,10 +37,10 @@ def test_healthy_text_values_and_width():
     assert "chamber 4.0e-05" in lines[1] and "foreline 1.1e+00" in lines[1]
     assert not any(w in t for w in ("Turbo", "Backing", "System", "rpm"))   # pump status removed
     # 30 counts / 2558.5 counts/mW = 0.0117 mW; 1050 / 19723.9 = 0.0532 mW
-    assert lines[2] == "Laser X 0.012 mW (set 0.001)  servo ON"
-    assert lines[3] == "Laser Z 0.053 mW (set 0.020)  servo ON"
+    assert lines[2] == "Laser X 0.012 mW (set 0.001)"
+    assert lines[3] == "Laser Z 0.053 mW (set 0.020)"
     assert "UV OFF [UDF INVALID]" in lines[4] and "STALE" not in t and "DOWN" not in t
-    assert max(len(l) for l in lines) <= 72
+    assert max(len(l) for l in lines) <= 58
 
 
 @pytest.mark.control
@@ -112,8 +112,9 @@ def _flag_snap(since, **over):
 def test_live_state_flags_both_axes_after_hold_time():
     s = _flag_snap({"x": NOW - TRACK_HOLD_S - 1, "z": NOW - TRACK_HOLD_S - 1})
     lines = format_overlay(s, NOW).split("\n")
-    assert lines[2].endswith("servo ON  NOT TRACKING x12") and lines[3].endswith("servo ON  NOT TRACKING x2.7")
-    assert max(len(l) for l in lines) <= 72
+    assert lines[2] == "Laser X 0.012 mW (set 0.001)  NOT TRACKING x12"
+    assert lines[3] == "Laser Z 0.053 mW (set 0.020)  NOT TRACKING x2.7"
+    assert max(len(l) for l in lines) <= 58
 
 
 @pytest.mark.control
@@ -128,3 +129,16 @@ def test_railed_and_servo_off_are_handled():
     assert "RAILED" in servo_flags(_flag_snap({}, x_output=Reading(True, -2995.0, NOW)), "x", NOW)
     off = healthy(x_switch=Reading(True, 0.0, NOW))
     assert tracking_ratio(off, "x") is None          # a disengaged servo is not judged
+
+
+@pytest.mark.control
+def test_long_servo_state_is_cut_before_the_turbolab_crop():
+    from obsmon.channels import MAX_CHARS
+    r = healthy(x_gain=Reading(True, 0.0, NOW), x_limit=Reading(True, 0.0, NOW),
+                x_swstr=Reading(True, "IN,OF,DC", NOW), x_output=Reading(True, -2999.0, NOW))
+    s = snap(r)
+    s.off_setpoint_since = {}
+    lines = format_overlay(s, NOW).split("\n")
+    assert lines[2].startswith("Laser X 0.012 mW (set 0.001)  servo PARTIAL")
+    assert all(len(l) <= MAX_CHARS for l in lines) and lines[2].endswith("~")
+    assert "servo ON" not in format_overlay(snap(), NOW)

@@ -121,7 +121,7 @@ def scene_collection(windows, monitors, record_dir, chunk_minutes=30, capture="s
         _source("text_ft2_source", "Status overlay",
                 {"text": "starting...", "color1": 4294967295, "color2": 4294967295,
                  "outline": False, "drop_shadow": False,
-                 "font": {"face": "DejaVu Sans Mono", "flags": 0, "size": 38, "style": "Book"}}),
+                 "font": {"face": "DejaVu Sans Mono", "flags": 0, "size": 34, "style": "Book"}}),
     ]
     items = [_item(1, "Overlay background", 0, BAND_Y),
              _item(2, "Camera", 0, 0, CAMERA_SCALE),

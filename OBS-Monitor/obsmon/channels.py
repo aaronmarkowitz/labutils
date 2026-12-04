@@ -77,6 +77,9 @@ RAIL_FRAC = 0.98
 TRACK_REL = 0.20        # fraction of the setpoint
 TRACK_ABS_MW = 0.002    # floor, mW: setpoints near the photodiode background are not judged finer
 TRACK_HOLD_S = 10.0
+# Widest line that clears the TurboLab crop: at font 34 (DejaVu Sans Mono, ~20.5 px per character,
+# measured 22.9 px at font 38 on 2026-12-04) the crop starts at x = 1285 and the text at x = 20.
+MAX_CHARS = 58
 
 SEVERITY = {0: "", 1: "MINOR", 2: "MAJOR", 3: "INVALID"}
 # EPICS alarm status codes (epicsAlarmCondition)
@@ -207,6 +210,12 @@ def servo_flags(snap: Snapshot, axis: str, now: float) -> str:
     return ("  " + " ".join(flags)) if flags else ""
 
 
+def _servo_suffix(snap: Snapshot, axis: str) -> str:
+    """Nothing when the servo is ON (Alma 2026-12-04: drop "servo ON"); otherwise its state."""
+    st = servo_state(snap, axis)
+    return "" if st == "servo ON" else "  " + st
+
+
 def format_overlay(snap: Snapshot, now: Optional[float] = None) -> str:
     """Five lines, each <= ~70 characters."""
     now = time.time() if now is None else now
@@ -224,12 +233,13 @@ def format_overlay(snap: Snapshot, now: Optional[float] = None) -> str:
     line1 = "{}  {}".format(clock, vac_head)
     line2 = "P chamber {}  foreline {}  inlet {} mbar".format(
         fmt(snap, "chamber", "{:.1e}"), fmt(snap, "foreline", "{:.1e}"), fmt(snap, "inlet", "{:.1e}"))
-    line4x = "Laser X {}  {}{}".format(laser_power(snap, "x", now), servo_state(snap, "x"), servo_flags(snap, "x", now))
-    line4z = "Laser Z {}  {}{}".format(laser_power(snap, "z", now), servo_state(snap, "z"), servo_flags(snap, "z", now))
+    line4x = "Laser X {}{}{}".format(laser_power(snap, "x", now), _servo_suffix(snap, "x"), servo_flags(snap, "x", now))
+    line4z = "Laser Z {}{}{}".format(laser_power(snap, "z", now), _servo_suffix(snap, "z"), servo_flags(snap, "z", now))
 
     uv_ref = snap.uv_uptime_changed_at or snap.reader_started_at
     uv_stale = now - uv_ref > UV_STALE_S
     line5 = "UV {}  emitting {}".format(fmt(snap, "uv_state"), fmt(snap, "uv_emitting"))
     if uv_stale:
         line5 += "  UV SERVICE STALE"
-    return "\n".join([line1, line2, line4x, line4z, line5])
+    lines = [line1, line2, line4x, line4z, line5]
+    return "\n".join(l if len(l) <= MAX_CHARS else l[:MAX_CHARS - 1] + "~" for l in lines)
