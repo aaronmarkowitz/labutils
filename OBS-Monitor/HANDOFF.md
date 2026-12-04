@@ -2,6 +2,20 @@
 
 ## §0 Current state (2026-12-04)
 
+**Running now (since 2026-12-04 18:03:29, unattended):** monitor OBS (pid 724476) with window capture
+re-read every 1 s, 1920x1350, 30-min chunks into `~/Videos/monitor/`; `memory_watchdog.sh` logs RSS to
+`~/.config/obs-monitor/memory.log` each minute and stops the monitor cleanly above 4000 MB.
+Stop: `./stop_monitor_obs.sh` (no exit prompt). Start: `./run_monitor_obs.sh &` then `./memory_watchdog.sh &`.
+
+**Next**
+1. Read `~/.config/obs-monitor/memory.log`: flat (warm-up) or rising (leak). Partial runs so far peak
+   ~1.35 GB and drop back (960, 711 MB), which a leak would not do. If rising: replace OBS window capture
+   with script-side XGetImage grabs into /dev/shm + an image source.
+2. Alma's calls: autostart on login (`~/.config/autostart/obs-monitor.desktop` -> run_monitor_obs.sh +
+   watchdog); merge `feat/obs-monitor` to main, then `install.py --force --capture window` from the
+   merged path (the scene points at the script by absolute path in this worktree).
+3. Step summary `summaries/<date>-obs-monitor-trial.html` from the trial log below.
+
 **Branch** `feat/obs-monitor` (pushed) (worktree `/home/controls/Documents/labutils-obs-monitor`, code in
 `OBS-Monitor/`). Not merged. Installed for the trial: `~/.config/obs-monitor` (monitor OBS config, `--capture window
 --chunk-minutes 5`), `~/Videos/monitor/` (+ marker). No autostart. The everyday OBS config
