@@ -104,7 +104,7 @@ def _item(i, name, x, y, sx=1.0, sy=None):
             "scale": {"x": sx, "y": sy if sy is not None else sx}, "scale_filter": "disable", "visible": True}
 
 
-def scene_collection(windows, monitors, record_dir, chunk_minutes=30, capture="screen"):
+def scene_collection(windows, monitors, record_dir, chunk_minutes=120, capture="screen"):
     cam = screen_crop(windows["camera"], monitors)
     pump = screen_crop(windows["pump"], monitors, PUMP_INNER)
     pump_w = windows["pump"][2] - PUMP_INNER[0] - PUMP_INNER[2]          # 920 px
@@ -177,8 +177,18 @@ Track1Bitrate=32
 # x264 "VBR" in obs-x264 = CRF capped by a VBV max rate of `bitrate` kbit/s, so a noisy
 # camera image cannot blow the budget: <= 800 kbit/s ~ 8.6 GB/day worst case. Measured at
 # 640x360 with a 200 cap: ~22 kbit/s (0.24 GB/day); the full-size rate is measured in the trial.
-RECORD_ENCODER = {"rate_control": "VBR", "bitrate": 800, "crf": 30, "keyint_sec": 10,
-                  "preset": "veryfast", "profile": "main", "tune": "", "x264opts": ""}
+# Encoder variants, measured 2026-12-05 on the same scene with 2-min test chunks (gap = frames lost at
+# each split; size per minute of recording):
+#   default x264 (tune "", all threads):  gap ~21 s,  0.59 MB/min (~0.85 GB/day)
+#   "zerolatency" (Alma's choice):         gap ~2 s,   2.17 MB/min (~3.1 GB/day)
+#   "compact" (tune "", threads=1):        gap ~7 s,   0.66 MB/min (~0.95 GB/day)
+_BASE_ENCODER = {"rate_control": "VBR", "bitrate": 800, "crf": 30, "keyint_sec": 10,
+                 "preset": "veryfast", "profile": "main"}
+ENCODERS = {
+    "zerolatency": dict(_BASE_ENCODER, tune="zerolatency", x264opts=""),
+    "compact": dict(_BASE_ENCODER, tune="", x264opts="threads=1"),
+}
+RECORD_ENCODER = ENCODERS["zerolatency"]
 
 GLOBAL_INI = """[General]
 Pre19Defaults=false
@@ -200,14 +210,14 @@ PreviewEnabled=false
 """
 
 
-def render(root, record_dir, windows, monitors, chunk_minutes=30, capture="screen"):
+def render(root, record_dir, windows, monitors, chunk_minutes=120, capture="screen", encoder="zerolatency"):
     """Return {path: text} for every file of the install."""
     obs_dir = os.path.join(root, "obs-studio")
     return {
         os.path.join(obs_dir, "global.ini"): GLOBAL_INI,
         os.path.join(obs_dir, "basic", "profiles", "Monitor", "basic.ini"): profile_ini(record_dir),
         os.path.join(obs_dir, "basic", "profiles", "Monitor", "recordEncoder.json"):
-            json.dumps(RECORD_ENCODER, indent=4),
+            json.dumps(ENCODERS[encoder], indent=4),
         os.path.join(obs_dir, "basic", "scenes", "Monitor.json"):
             json.dumps(scene_collection(windows, monitors, record_dir, chunk_minutes, capture), indent=4),
     }
@@ -248,7 +258,9 @@ def main(argv=None):
     ap.add_argument("--record-dir", default=DEFAULT_RECORD_DIR)
     ap.add_argument("--dry-run", action="store_true", help="render into a temp dir only")
     ap.add_argument("--force", action="store_true", help="overwrite (backing up) an existing install")
-    ap.add_argument("--chunk-minutes", type=int, default=30, help="chunk length (the trial uses 5)")
+    ap.add_argument("--chunk-minutes", type=int, default=120, help="chunk length (Alma 2026-12-05: 2 h)")
+    ap.add_argument("--encoder", choices=sorted(ENCODERS), default="zerolatency",
+                    help="zerolatency: ~2 s gap per split, ~3.1 GB/day; compact: ~7 s gap, ~0.95 GB/day")
     ap.add_argument("--capture", choices=("screen", "window"), default="screen",
                     help="screen = cropped XSHM (windows must stay uncovered); window = XComposite "
                          "re-read every second by the script (windows may be covered, not minimised)")
@@ -268,7 +280,7 @@ def main(argv=None):
     elif monitor_instance_running(root):
         sys.exit("refusing: the monitor OBS is running; quit it first (it rewrites its config on exit)")
 
-    files = render(root, a.record_dir, windows, monitors, a.chunk_minutes, a.capture)
+    files = render(root, a.record_dir, windows, monitors, a.chunk_minutes, a.capture, a.encoder)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     clashes = [p for p in files if os.path.exists(p)]
     if clashes and not a.force:

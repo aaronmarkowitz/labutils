@@ -89,7 +89,7 @@ def script_description():
 
 def script_defaults(settings):
     obs.obs_data_set_default_bool(settings, "enabled", True)
-    obs.obs_data_set_default_int(settings, "chunk_minutes", 30)
+    obs.obs_data_set_default_int(settings, "chunk_minutes", 120)
     obs.obs_data_set_default_int(settings, "auto_resume_minutes", 10)
     obs.obs_data_set_default_bool(settings, "yield_to_adhoc", False)   # Alma 2026-12-04: record through ad hoc clips
     obs.obs_data_set_default_string(settings, "record_dir", "~/Videos/monitor")
