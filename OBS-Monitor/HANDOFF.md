@@ -2,15 +2,16 @@
 
 ## §0 Current state (2026-12-04)
 
-**Running now (since 2026-12-04 18:03:29, unattended):** monitor OBS (pid 724476) with window capture
-re-read every 1 s, 1920x1350, 30-min chunks into `~/Videos/monitor/`; `memory_watchdog.sh` logs RSS to
-`~/.config/obs-monitor/memory.log` each minute and stops the monitor cleanly above 4000 MB.
+**Running now (since 2026-12-05 10:52:10, unattended):** monitor OBS with window capture re-read every
+1 s, 1920x1350, x264 zerolatency, 2-h chunks into `~/Videos/monitor/`; `memory_watchdog.sh` logs RSS to
+`~/.config/obs-monitor/memory.log` and stops the monitor cleanly above 4000 MB.
 Stop: `./stop_monitor_obs.sh` (no exit prompt). Start: `./run_monitor_obs.sh &` then `./memory_watchdog.sh &`.
+Memory settled: 16.5 h overnight (987 samples) plateaued at 1.29-1.42 GB - no leak.
+Split gap: zerolatency ~2 s, 2.17 MB/min (~3.1 GB/day; 20 GB cap ~6 days). `--encoder compact`
+(threads=1): ~7 s, 0.66 MB/min. Old default: ~21 s, 0.59 MB/min.
 
 **Next**
-1. Read `~/.config/obs-monitor/memory.log`: flat (warm-up) or rising (leak). Partial runs so far peak
-   ~1.35 GB and drop back (960, 711 MB), which a leak would not do. If rising: replace OBS window capture
-   with script-side XGetImage grabs into /dev/shm + an image source.
+1. Alma may switch to `--encoder compact` if ~6 days of retention at 20 GB is too short.
 2. Alma's calls: autostart on login (`~/.config/autostart/obs-monitor.desktop` -> run_monitor_obs.sh +
    watchdog); merge `feat/obs-monitor` to main, then `install.py --force --capture window` from the
    merged path (the scene points at the script by absolute path in this worktree).
