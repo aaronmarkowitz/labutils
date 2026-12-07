@@ -152,8 +152,64 @@ def test_recent_chunk_is_not_archived(mon):
 
 def test_trigger_cap_and_disk(mon):
     size = sum(os.path.getsize(mon / n) for n in NAMES)
+    closed = sum(os.path.getsize(mon / n) for n in NAMES[:3])
     big = lambda p: 10 ** 12
-    assert archive.should_archive(str(mon), size + 1, 0, 0, disk_free=big) is None
-    assert archive.should_archive(str(mon), size, 0, 0, disk_free=big).startswith("cap")
-    assert archive.should_archive(str(mon), 10 ** 12, 15e9, 5e9, disk_free=lambda p: 19e9).startswith("disk")
-    assert archive.should_archive(str(mon), 10 ** 12, 15e9, 5e9, disk_free=lambda p: 21e9) is None
+    sa = lambda cap, free, min_batch=0: archive.should_archive(
+        str(mon), cap, 15e9, 5e9, min_batch, now=NOW, disk_free=lambda p: free)
+    assert sa(size + 1, 1e12) is None
+    assert sa(size, 1e12).startswith("cap")
+    assert sa(1e12, 19e9).startswith("disk")
+    assert sa(1e12, 21e9) is None
+    assert sa(1e12, 19e9, min_batch=closed + 1) is None        # below the margin, batch too small
+    assert sa(1e12, 14e9, min_batch=closed + 1).startswith("floor")   # below the floor: archive anyway
+
+
+@pytest.mark.control
+def test_disk_trigger_does_not_repeat_once_archives_pin_free_space(mon):
+    """Free space pinned between floor and floor+margin (archives fill the disk): after one archive
+    run only the newest chunk is live, so no further one-chunk archive folders are made."""
+    pinned = lambda p: 18e9
+    assert archive.should_archive(str(mon), 1e12, 15e9, 5e9, 0, now=NOW, disk_free=pinned)
+    archive.run(str(mon), now=NOW, log=lambda s: None)
+    t = NOW + 7200                                             # next 2-h boundary: one new closed chunk
+    os.utime(mon / NAMES[3], (t - 7300, t - 7300))
+    shutil.copy(mon / NAMES[3], mon / "monitor_2026-12-07_10-00-00.mkv")
+    assert archive.should_archive(str(mon), 1e12, 15e9, 5e9, 3e9, now=t, disk_free=pinned) is None
+
+
+def test_resume_removes_original_left_after_done(mon):
+    archive.run(str(mon), now=NOW, log=lambda s: None)
+    folder = mon / [n for n in os.listdir(mon) if n.startswith("archive_")][0]
+    m = manifest(folder)
+    m["status"] = "in_progress"
+    archive._write_manifest(str(folder), m)
+    shutil.copy(folder / NAMES[0], mon / NAMES[0])           # died after rename, before removal
+    archive.run(str(mon), now=NOW, log=lambda s: None)
+    assert not (mon / NAMES[0]).exists() and (folder / NAMES[0]).exists()
+
+
+def _two_archives(mon, template):
+    archive.run(str(mon), now=NOW, log=lambda s: None)
+    for h in ("10", "12"):
+        n = "monitor_2026-12-07_{}-00-00.mkv".format(h)
+        shutil.copy(template, mon / n)
+        os.utime(mon / n, (NOW + 3600 * (int(h) - 9), NOW + 3600 * (int(h) - 9)))
+    archive.run(str(mon), now=NOW + 5 * 3600, log=lambda s: None)
+    return sorted(n for n in os.listdir(mon) if n.startswith("archive_"))
+
+
+def test_trim_removes_oldest_archive_only(mon, template):
+    folders = _two_archives(mon, template)
+    assert len(folders) == 2
+    free = iter([0, 10 ** 12])
+    removed = archive.trim_archives(str(mon), 1, log=lambda s: None, disk_free=lambda p: next(free))
+    assert removed == folders[:1] and (mon / folders[1]).is_dir() and not (mon / folders[0]).exists()
+    assert archive.trim_archives(str(mon), 1e18, log=lambda s: None, disk_free=lambda p: 0) == []  # newest kept
+
+
+@pytest.mark.control
+def test_trim_skips_folder_with_unlisted_files(mon, template):
+    folders = _two_archives(mon, template)
+    (mon / folders[0] / "notes.txt").write_text("someone put this here")
+    assert archive.trim_archives(str(mon), 1e18, log=lambda s: None, disk_free=lambda p: 0) == []
+    assert (mon / folders[0] / "notes.txt").exists()

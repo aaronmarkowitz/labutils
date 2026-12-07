@@ -156,7 +156,7 @@ def test_obs_script_wiring(tmp_path, monkeypatch):
     (rec / prune.MARKER).touch()
     settings["record_dir"] = str(rec)
     settings["floor_gb"] = 1
-    assert len(s.script_properties()) == 13
+    assert len(s.script_properties()) == 14
     s.script_load(settings)
     try:
         assert len(fake.timers) == 1 and len(fake.events) == 1
@@ -223,6 +223,8 @@ def test_archive_mode_launches_archiver_and_deletes_nothing(tmp_path, monkeypatc
     rec = tmp_path / "rec"; rec.mkdir(); (rec / prune.MARKER).touch()
     for h in (1, 3, 5):
         (rec / "monitor_2026-12-07_0{}-00-00.mkv".format(h)).write_bytes(b"\0" * 2_000_000)
+        t = time.time() - 3600 * (6 - h)
+        os.utime(rec / "monitor_2026-12-07_0{}-00-00.mkv".format(h), (t, t))
     settings.update(record_dir=str(rec), floor_gb=1, archive_old=True, archive_margin_gb=0)
     s.script_load(settings)
     try:

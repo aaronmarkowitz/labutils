@@ -44,7 +44,11 @@ FFMPEG = os.path.join(BIN, "ffmpeg")
 FFPROBE = os.path.join(BIN, "ffprobe")
 PYTHON = os.path.join(ENV_BIN, "python")
 MAX_ATTEMPTS = 2   # a chunk that fails to encode twice is moved into the archive unchanged
-ENCODE = {"preset": "medium", "crf": 30, "threads": 2}   # preset/crf chosen from the 2026-12-07 measurement
+# 2026-12-07 on a real 2-h chunk (256 MB incl. 29 MB of silent audio): medium -> 74 MB in ~4.4 min
+# (single job), SSIM 0.998 over every 600th frame. x264's default keyframe spacing (125 s) is kept:
+# -g 20 (10 s, as recorded) made files 67 % larger; an exact seek still takes 0.28 s (0.22 s original).
+# The audio track is dropped: the monitor records digital silence (-91 dB).
+ENCODE = {"preset": "medium", "crf": 30, "threads": 2}
 
 
 # ------------------------------------------------------------------ selection and trigger
@@ -69,14 +73,24 @@ def closed_chunks(d: str, now: float, min_age_s: float = 120.0) -> List[str]:
 
 
 def should_archive(d: str, cap_bytes: float, floor_bytes: float, margin_bytes: float,
+                   min_batch_bytes: float = 3 * GB, now: float = None,
                    disk_free: Callable[[str], int] = lambda p: shutil.disk_usage(p).free) -> Optional[str]:
+    """Why an archive run is due, or None.
+    The disk case needs at least min_batch_bytes of closed chunks (about a day at 3.1 GB/day):
+    archives are kept, so once they fill the disk free space stays near floor + margin, and
+    without the minimum every 2-h boundary would start a new one-chunk archive folder.
+    Below the floor itself any closed chunk is archived."""
+    now = time.time() if now is None else now
     total = sum(os.path.getsize(os.path.join(d, n)) for n in live_chunks(d))
+    closed = sum(os.path.getsize(os.path.join(d, n)) for n in closed_chunks(d, now))
     free = disk_free(d)
-    if total >= cap_bytes:
+    if total >= cap_bytes and closed > 0:
         return "cap: live chunks {:.2f} GB >= {:.2f} GB".format(total / GB, cap_bytes / GB)
-    if free < floor_bytes + margin_bytes:
-        return "disk: free {:.2f} GB < floor {:.2f} + margin {:.2f} GB".format(
-            free / GB, floor_bytes / GB, margin_bytes / GB)
+    if free < floor_bytes and closed > 0:
+        return "floor: free {:.2f} GB < {:.2f} GB".format(free / GB, floor_bytes / GB)
+    if free < floor_bytes + margin_bytes and closed >= min_batch_bytes:
+        return "disk: free {:.2f} GB < floor {:.2f} + margin {:.2f} GB, {:.2f} GB closed".format(
+            free / GB, floor_bytes / GB, margin_bytes / GB, closed / GB)
     return None
 
 
@@ -104,7 +118,7 @@ def probe(path: str) -> Optional[dict]:
 
 
 def encode(src: str, dst: str) -> int:
-    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", src, "-map", "0:v",
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-threads", "1", "-i", src, "-map", "0:v",
            "-c:v", "libx264", "-preset", ENCODE["preset"], "-crf", str(ENCODE["crf"]),
            "-threads", str(ENCODE["threads"]), dst]
     return subprocess.run(cmd, timeout=6 * 3600).returncode
@@ -197,9 +211,15 @@ def run(d: str, now: float = None, log: Callable[[str], None] = print,
             _write_manifest(folder, m)
             log("[obsmon.archive] {}: {} chunk(s)".format(name, len(batch)))
         for n, c in m["chunks"].items():
+            src, final = os.path.join(d, n), os.path.join(folder, n)
+            if c["state"] == "done" and os.path.exists(src) and os.path.exists(final):
+                info = probe(final)                          # run died between rename and removal
+                if info and info["packets"] == c.get("packets"):
+                    os.remove(src)
+                    log("[obsmon.archive] {}: removed original left by an interrupted run".format(n))
+                continue
             if c["state"] in ("done", "moved_unreadable", "moved_after_failed_encode", "missing"):
                 continue
-            src, final = os.path.join(d, n), os.path.join(folder, n)
             part = os.path.join(folder, n[:-4] + ".part.mkv")
             if not os.path.exists(src):
                 c["state"] = "missing"
@@ -246,6 +266,39 @@ def run(d: str, now: float = None, log: Callable[[str], None] = print,
         release_lock(d)
 
 
+def trim_archives(d: str, target_free_bytes: float, log: Callable[[str], None] = print,
+                  disk_free: Callable[[str], int] = lambda p: shutil.disk_usage(p).free) -> List[str]:
+    """Disk-full policy "delete oldest archive": remove whole complete archive folders, oldest first,
+    until free space reaches target_free_bytes. Never the newest archive, never an unfinished one.
+    Only files the manifest lists (plus the manifest) are removed; a folder holding anything else
+    is left in place and skipped."""
+    _check_dir(d)
+    done = []
+    for n in sorted(os.listdir(d)):
+        mp = os.path.join(d, n, MANIFEST)
+        if n.startswith("archive_") and os.path.isfile(mp) and not os.path.islink(os.path.join(d, n)):
+            if json.load(open(mp)).get("status") == "complete":
+                done.append(n)
+    removed = []
+    for n in done[:-1]:
+        if disk_free(d) >= target_free_bytes:
+            break
+        folder = os.path.join(d, n)
+        listed = set(json.load(open(os.path.join(folder, MANIFEST)))["chunks"]) | {MANIFEST}
+        extra = set(os.listdir(folder)) - listed
+        if extra:
+            log("[obsmon.archive] {} holds unlisted files {}; not removed".format(n, sorted(extra)))
+            continue
+        for f in sorted(listed - {MANIFEST}):
+            if os.path.isfile(os.path.join(folder, f)):
+                os.remove(os.path.join(folder, f))
+        os.remove(os.path.join(folder, MANIFEST))
+        os.rmdir(folder)
+        removed.append(n)
+        log("[obsmon.archive] removed oldest archive {} (disk-full policy)".format(n))
+    return removed
+
+
 def running_pid(d: str) -> Optional[int]:
     try:
         pid = int(open(os.path.join(d, LOCK)).read().strip() or 0)
@@ -275,6 +328,7 @@ def main(argv=None) -> int:
     ap.add_argument("--cap-gb", type=float, default=20.0)
     ap.add_argument("--floor-gb", type=float, default=15.0)
     ap.add_argument("--margin-gb", type=float, default=5.0)
+    ap.add_argument("--min-batch-gb", type=float, default=3.0)
     ap.add_argument("--now", action="store_true", help="archive regardless of the trigger")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
@@ -283,7 +337,7 @@ def main(argv=None) -> int:
     except PruneRefused as e:
         print("REFUSED:", e)
         return 2
-    why = should_archive(a.dir, a.cap_gb * GB, a.floor_gb * GB, a.margin_gb * GB)
+    why = should_archive(a.dir, a.cap_gb * GB, a.floor_gb * GB, a.margin_gb * GB, a.min_batch_gb * GB)
     batch = closed_chunks(a.dir, time.time())
     print("trigger:", why or "not reached", "| closed chunks:", len(batch),
           "| unfinished archive:", unfinished_archive(a.dir))
