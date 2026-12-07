@@ -10,6 +10,12 @@
   2026-12-07 12:31 into ~/Videos/monitor/archive_2026-12-04_1628_to_2026-12-07_1231/. Its archive.log
   output appears only at exit (fixed for later runs, 95fa143, takes effect at next OBS restart).
   Progress: `python3 -c "import json,glob,collections;m=json.load(open(glob.glob('$HOME/Videos/monitor/archive_*/manifest.json')[0]));print(collections.Counter(c['state'] for c in m['chunks'].values()))"`
+- 13:07: 73 of 94 done, 21 pending, no failures. PENDING after the run ends (watcher script
+  /tmp/claude-1000/-home-controls/e09aeaba-7046-429e-9f2d-3f61e5591bf7/scratchpad/watch_archive.sh prints the summary):
+  status complete; no originals left top-level; sizes vs 6.7-7.4 MB per 2 h; settings crop from one real archived
+  2-h chunk; no frame gaps in the live chunk; full decode pass over the folder
+  (for f in ~/Videos/monitor/archive_*/*.mkv; do ffmpeg -v error -i "$f" -f null - 2>&1 | head -1; done) because
+  this run used the old packet-count check (3e7da4e switched later runs to full decode).
 - Later runs start themselves at a 2-h boundary when free < 20 GB with >= 3 GB closed (about daily).
 - Not checked: archive playback in VLC; a fast-moving scene; a run started by OBS itself (only by hand).
 - Scratch to delete (Alma): /tmp/claude-1000/-home-controls/e09aeaba-7046-429e-9f2d-3f61e5591bf7/scratchpad/{enc,rehearse}
