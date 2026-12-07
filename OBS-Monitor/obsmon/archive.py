@@ -10,7 +10,7 @@ What a run does
      archive_<first start YYYY-MM-DD_hhmm>_to_<last end YYYY-MM-DD_hhmm>. The list, settings and status
      go into <folder>/manifest.json first, so a resumed run continues the same folder.
   2. Per chunk: re-encode (libx264, same resolution and frame rate, video only) to <name>.part.mkv,
-     verify by decoding (video packet count equal, duration within 1 s), rename to <name>, record sizes
+     verify by decoding every frame (no errors; frames = original packets; duration within 1 s), rename, record sizes
      in the manifest, then delete the original. A failed verify keeps the original, deletes only the
      .part file it made, marks the chunk "failed" and stops the run.
   3. A chunk ffprobe cannot read (e.g. 0-byte leftovers) is moved into the folder unchanged; so is a
@@ -106,14 +106,20 @@ def archive_name(d: str, names: List[str]) -> str:
 
 
 # ------------------------------------------------------------------ probing and encoding
-def probe(path: str) -> Optional[dict]:
-    """{'packets': int, 'duration': float} of the first video stream, or None if unreadable."""
+def probe(path: str, decode: bool = False) -> Optional[dict]:
+    """{'packets': int, 'duration': float} of the first video stream, or None if unreadable.
+    decode=True counts frames by decoding every one (-count_frames) and also requires ffprobe to
+    report no decode errors; 'packets' then holds the decoded frame count."""
+    key = "nb_read_frames" if decode else "nb_read_packets"
     try:
-        out = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-count_packets",
-                              "-show_entries", "stream=nb_read_packets:format=duration", "-of", "json", path],
-                             capture_output=True, text=True, timeout=600)
+        out = subprocess.run([FFPROBE, "-v", "error", "-threads", "1", "-select_streams", "v:0",
+                              "-count_frames" if decode else "-count_packets",
+                              "-show_entries", "stream={}:format=duration".format(key), "-of", "json", path],
+                             capture_output=True, text=True, timeout=1800)
+        if decode and out.stderr.strip():
+            return None
         j = json.loads(out.stdout or "{}")
-        return {"packets": int(j["streams"][0]["nb_read_packets"]), "duration": float(j["format"]["duration"])}
+        return {"packets": int(j["streams"][0][key]), "duration": float(j["format"]["duration"])}
     except (KeyError, IndexError, ValueError, TypeError, subprocess.SubprocessError, OSError):
         return None
 
@@ -126,11 +132,12 @@ def encode(src: str, dst: str) -> int:
 
 
 def verify(src_info: dict, dst: str) -> Optional[str]:
-    info = probe(dst)
+    """The archive copy must decode cleanly to as many frames as the original has packets."""
+    info = probe(dst, decode=True)
     if info is None:
         return "output unreadable"
     if info["packets"] != src_info["packets"]:
-        return "packets {} != original {}".format(info["packets"], src_info["packets"])
+        return "decoded frames {} != original packets {}".format(info["packets"], src_info["packets"])
     if abs(info["duration"] - src_info["duration"]) > 1.0:
         return "duration {:.1f} s != original {:.1f} s".format(info["duration"], src_info["duration"])
     return None

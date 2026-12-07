@@ -72,7 +72,7 @@ def test_truncated_output_is_caught_and_original_kept(mon):
     m = archive.run(str(mon), now=NOW, log=lambda s: None, encoder=_truncating_encoder)
     assert m["status"] == "failed"
     c = m["chunks"][NAMES[0]]
-    assert c["state"] == "failed" and ("packets" in c["reason"] or "unreadable" in c["reason"])
+    assert c["state"] == "failed" and ("frames" in c["reason"] or "unreadable" in c["reason"])
     assert (mon / NAMES[0]).read_bytes() == before        # original intact
     folder = [n for n in os.listdir(mon) if n.startswith("archive_")][0]
     assert os.listdir(mon / folder) == [archive.MANIFEST]  # no .part left behind
@@ -241,3 +241,27 @@ def test_resume_uses_the_folder_crf(mon, monkeypatch):
         return archive.encode(src, dst)
     m = archive.run(str(mon), now=NOW, log=lambda s: None, encoder=enc)
     assert m["status"] == "complete" and m["encode"]["crf"] == 42 and set(seen) == {42}
+
+
+
+@pytest.mark.control
+def test_decode_check_catches_corrupt_payload_with_intact_packet_count(mon, tmp_path):
+    """Damage the middle of the largest packet's payload: the container and the packet count stay
+    intact (the old packets-only check passes), so only decoding can catch it."""
+    src = mon / NAMES[0]
+    good = tmp_path / "good.mkv"
+    archive.encode(str(src), str(good))
+    info = archive.probe(str(src))
+    assert archive.verify(info, str(good)) is None
+    pk = json.loads(subprocess.run([archive.FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "packet=pos,size", "-of", "json", str(good)],
+                                   capture_output=True, text=True).stdout)["packets"]
+    big = max(pk, key=lambda p: int(p["size"]))
+    pos, size = int(big["pos"]), int(big["size"])
+    data = bytearray(good.read_bytes())
+    for k in range(pos + size // 4, pos + size * 3 // 4):
+        data[k] ^= 0x55
+    bad = tmp_path / "bad.mkv"
+    bad.write_bytes(bytes(data))
+    assert archive.probe(str(bad)) == info                  # packet count and duration unchanged
+    assert archive.verify(info, str(bad)) is not None       # decoding catches it
