@@ -318,7 +318,7 @@ def launch_detached(d: str, cap_gb: float, floor_gb: float, margin_gb: float, lo
         return None
     env = {k: v for k, v in os.environ.items() if k not in ("LD_PRELOAD", "PYTHONHOME", "PYTHONPATH")}
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    cmd = ["nice", "-n", "19", "ionice", "-c3", PYTHON, "-m", "obsmon.archive", "--dir", d,
+    cmd = ["nice", "-n", "19", "ionice", "-c3", PYTHON, "-u", "-m", "obsmon.archive", "--dir", d,
            "--cap-gb", str(cap_gb), "--floor-gb", str(floor_gb), "--margin-gb", str(margin_gb)]
     if crf is not None:
         cmd += ["--crf", str(int(crf))]
