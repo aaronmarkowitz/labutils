@@ -156,7 +156,7 @@ def test_obs_script_wiring(tmp_path, monkeypatch):
     (rec / prune.MARKER).touch()
     settings["record_dir"] = str(rec)
     settings["floor_gb"] = 1
-    assert len(s.script_properties()) == 14
+    assert len(s.script_properties()) == 15
     s.script_load(settings)
     try:
         assert len(fake.timers) == 1 and len(fake.events) == 1
@@ -216,7 +216,7 @@ def test_archive_mode_launches_archiver_and_deletes_nothing(tmp_path, monkeypatc
     import obs_monitor_script as s
     from obsmon import archive
     launched = []
-    monkeypatch.setattr(archive, "launch_detached", lambda *a: launched.append(a) or 4242)
+    monkeypatch.setattr(archive, "launch_detached", lambda *a, **kw: launched.append(a) or 4242)
     settings = {}
     s.script_defaults(settings)
     assert settings["archive_old"] is False            # off until Alma approves the quality sample
@@ -252,7 +252,7 @@ def test_delete_oldest_policy_trims_before_archiving_and_keeps_recording(tmp_pat
     import obs_monitor_script as s
     from obsmon import archive
     launched = []
-    monkeypatch.setattr(archive, "launch_detached", lambda *a: launched.append(a) or 4242)
+    monkeypatch.setattr(archive, "launch_detached", lambda *a, **kw: launched.append(a) or 4242)
     rec = tmp_path / "rec"; rec.mkdir(); (rec / prune.MARKER).touch()
     for name in ("archive_2026-11-01_0000_to_2026-11-02_0000", "archive_2026-11-03_0000_to_2026-11-04_0000"):
         (rec / name).mkdir()
@@ -299,7 +299,7 @@ def test_stop_policy_does_not_trim(tmp_path, monkeypatch):
     import shutil as _sh
     import obs_monitor_script as s
     from obsmon import archive
-    monkeypatch.setattr(archive, "launch_detached", lambda *a: 4242)
+    monkeypatch.setattr(archive, "launch_detached", lambda *a, **kw: 4242)
     rec = tmp_path / "rec"; rec.mkdir(); (rec / prune.MARKER).touch()
     for name in ("archive_2026-11-01_0000_to_2026-11-02_0000", "archive_2026-11-03_0000_to_2026-11-04_0000"):
         (rec / name).mkdir()
@@ -311,7 +311,7 @@ def test_stop_policy_does_not_trim(tmp_path, monkeypatch):
     monkeypatch.setattr(_sh, "disk_usage", disk_usage)
     settings = {}
     s.script_defaults(settings)
-    settings.update(record_dir=str(rec), floor_gb=15, archive_old=True, archive_margin_gb=5)
+    settings.update(record_dir=str(rec), floor_gb=15, archive_old=True, archive_margin_gb=5, archive_full_policy="stop")
     s.script_load(settings)
     try:
         assert s._Api().prune() is False                 # policy "stop": floor not met -> DISK_LOW

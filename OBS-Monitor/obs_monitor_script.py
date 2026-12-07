@@ -102,7 +102,8 @@ class _Api:
                 _log("[obsmon] archive run {} still going".format(busy))
             elif why or pending:
                 log_path = os.path.join(os.path.dirname(STOP_FILE), "archive.log")
-                pid = archive.launch_detached(d, s["cap_gb"], s["floor_gb"], s["archive_margin_gb"], log_path)
+                pid = archive.launch_detached(d, s["cap_gb"], s["floor_gb"], s["archive_margin_gb"], log_path,
+                                              crf=s.get("archive_crf"))
                 _log("[obsmon] archive started (pid {}): {}".format(pid, why or "resuming " + pending))
         except Exception as e:  # never let an archive bug kill the timer
             _log("[obsmon] archive error {!r}".format(e))
@@ -125,8 +126,9 @@ def script_defaults(settings):
     obs.obs_data_set_default_int(settings, "floor_gb", 15)
     obs.obs_data_set_default_bool(settings, "archive_old", False)  # on after Alma approves the quality sample
     obs.obs_data_set_default_int(settings, "archive_margin_gb", 5)
-    # "stop": recording stops at the floor (archives kept); "delete-oldest": oldest archive folders go
-    obs.obs_data_set_default_string(settings, "archive_full_policy", "stop")
+    # "delete-oldest": oldest archive folders go below the floor; "stop": recording stops there instead
+    obs.obs_data_set_default_string(settings, "archive_full_policy", "delete-oldest")  # Alma 2026-12-07
+    obs.obs_data_set_default_int(settings, "archive_crf", 30)   # quality: higher = smaller; Alma asked for harder
     obs.obs_data_set_default_string(settings, "text_source", "Status overlay")
     obs.obs_data_set_default_int(settings, "refresh_window_s", 1)
 
@@ -142,6 +144,7 @@ def script_properties():
     obs.obs_properties_add_int(p, "floor_gb", "Keep free on disk (GB)", 1, 400, 1)
     obs.obs_properties_add_bool(p, "archive_old", "Archive old chunks (compress) instead of deleting them")
     obs.obs_properties_add_int(p, "archive_margin_gb", "Archive when free space < floor + (GB)", 0, 100, 1)
+    obs.obs_properties_add_int(p, "archive_crf", "Archive compression (x264 CRF, higher = smaller)", 18, 51, 1)
     obs.obs_properties_add_text(p, "archive_full_policy", "When archives fill the disk: stop | delete-oldest",
                                 obs.OBS_TEXT_DEFAULT)
     obs.obs_properties_add_text(p, "text_source", "Overlay text source", obs.OBS_TEXT_DEFAULT)
@@ -163,6 +166,7 @@ def script_update(settings):
         "archive_old": obs.obs_data_get_bool(settings, "archive_old"),
         "archive_margin_gb": obs.obs_data_get_int(settings, "archive_margin_gb"),
         "archive_full_policy": obs.obs_data_get_string(settings, "archive_full_policy"),
+        "archive_crf": obs.obs_data_get_int(settings, "archive_crf"),
         "text_source": obs.obs_data_get_string(settings, "text_source"),
         "refresh_window_s": obs.obs_data_get_int(settings, "refresh_window_s"),
     }

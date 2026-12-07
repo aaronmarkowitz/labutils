@@ -307,7 +307,8 @@ def running_pid(d: str) -> Optional[int]:
     return pid if pid and _pid_alive(pid) else None
 
 
-def launch_detached(d: str, cap_gb: float, floor_gb: float, margin_gb: float, log_path: str) -> Optional[int]:
+def launch_detached(d: str, cap_gb: float, floor_gb: float, margin_gb: float, log_path: str,
+                    crf: int = None) -> Optional[int]:
     """Start `python -m obsmon.archive` as its own low-priority session (called from OBS).
     LD_PRELOAD (set by run_monitor_obs.sh for OBS's embedded Python) is removed from its environment."""
     if running_pid(d):
@@ -316,6 +317,8 @@ def launch_detached(d: str, cap_gb: float, floor_gb: float, margin_gb: float, lo
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     cmd = ["nice", "-n", "19", "ionice", "-c3", PYTHON, "-m", "obsmon.archive", "--dir", d,
            "--cap-gb", str(cap_gb), "--floor-gb", str(floor_gb), "--margin-gb", str(margin_gb)]
+    if crf is not None:
+        cmd += ["--crf", str(int(crf))]
     with open(log_path, "a") as lf:
         p = subprocess.Popen(cmd, cwd=here, env=env, stdin=subprocess.DEVNULL, stdout=lf, stderr=lf,
                              start_new_session=True, close_fds=True)
@@ -329,9 +332,12 @@ def main(argv=None) -> int:
     ap.add_argument("--floor-gb", type=float, default=15.0)
     ap.add_argument("--margin-gb", type=float, default=5.0)
     ap.add_argument("--min-batch-gb", type=float, default=3.0)
+    ap.add_argument("--crf", type=int, default=None, help="x264 quality (higher = smaller); default %d" % ENCODE["crf"])
     ap.add_argument("--now", action="store_true", help="archive regardless of the trigger")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
+    if a.crf is not None:
+        ENCODE["crf"] = a.crf
     try:
         _check_dir(a.dir)
     except PruneRefused as e:

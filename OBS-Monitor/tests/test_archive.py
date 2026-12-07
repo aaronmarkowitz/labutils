@@ -213,3 +213,18 @@ def test_trim_skips_folder_with_unlisted_files(mon, template):
     (mon / folders[0] / "notes.txt").write_text("someone put this here")
     assert archive.trim_archives(str(mon), 1e18, log=lambda s: None, disk_free=lambda p: 0) == []
     assert (mon / folders[0] / "notes.txt").exists()
+
+
+def test_crf_reaches_the_command_line(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(archive.subprocess, "Popen", lambda cmd, **kw: seen.append(cmd) or type("P", (), {"pid": 1})())
+    monkeypatch.setattr(archive, "running_pid", lambda d: None)
+    archive.launch_detached(str(tmp_path), 20, 15, 5, str(tmp_path / "log"), crf=38)
+    assert seen[0][-2:] == ["--crf", "38"] and "LD_PRELOAD" not in str(seen)
+
+
+def test_cli_crf_sets_encoder(monkeypatch, tmp_path):
+    (tmp_path / archive.MARKER).touch()
+    monkeypatch.setitem(archive.ENCODE, "crf", 30)
+    archive.main(["--dir", str(tmp_path), "--crf", "40", "--dry-run"])
+    assert archive.ENCODE["crf"] == 40

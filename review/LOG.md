@@ -8,3 +8,11 @@ Page: https://claude.ai/artifact/HNkDBLaNCrsNUr4HwWx3rM · answers submitted 202
 - "Laser state": **keep the X/Z powers and also show whether each intensity servo is engaged**.
   Rule (from the engage/disengage scripts) implemented in `obsmon/channels.py::servo_state`;
   to be shown for approval on the next review page.
+
+## 2026-12-07 — OBS-Monitor archiver (page reviewed at 71f8c93)
+Page: https://claude.ai/artifact/8btSsBdh9sUPmijmaqARVY · answers submitted 2026-12-07T16:38Z
+- Archive quality (CRF 30 sample, 256 → 74 MB per 2-h chunk): **compress harder**. Next: samples at
+  stronger settings on the next page; archiver stays off until a setting is chosen.
+- Disk-full policy: **delete the oldest archive folder** (whole folders, oldest first, never the newest,
+  only below the 15 GB floor). Implemented as `archive_full_policy = "delete-oldest"`; the trim-first
+  fix that makes it keep recording at that boundary is 418371c (after the reviewed sha).
