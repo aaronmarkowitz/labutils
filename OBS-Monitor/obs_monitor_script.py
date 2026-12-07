@@ -85,9 +85,15 @@ class _Api:
             return True
 
     def _archive(self, s, d):
-        """Archive mode: never deletes here; starts obsmon.archive detached when due."""
+        """Archive mode: starts obsmon.archive detached when due. Live chunks are never deleted here;
+        with archive_full_policy "delete-oldest" and free space below the floor, whole old archive
+        folders are trimmed first, so the boundary still records."""
         probe = d if os.path.isdir(d) else os.path.expanduser("~")
         try:
+            if (s.get("archive_full_policy") == "delete-oldest"
+                    and shutil.disk_usage(probe).free < s["floor_gb"] * prune.GB):
+                # trim first, so this boundary still records; never touches the newest/unfinished archive
+                archive.trim_archives(d, (s["floor_gb"] + s["archive_margin_gb"]) * prune.GB, log=_log)
             why = archive.should_archive(d, s["cap_gb"] * prune.GB, s["floor_gb"] * prune.GB,
                                          s["archive_margin_gb"] * prune.GB)
             pending = archive.unfinished_archive(d)
@@ -98,10 +104,6 @@ class _Api:
                 log_path = os.path.join(os.path.dirname(STOP_FILE), "archive.log")
                 pid = archive.launch_detached(d, s["cap_gb"], s["floor_gb"], s["archive_margin_gb"], log_path)
                 _log("[obsmon] archive started (pid {}): {}".format(pid, why or "resuming " + pending))
-            free = shutil.disk_usage(probe).free
-            if (not busy and not why and free < s["floor_gb"] * prune.GB
-                    and s.get("archive_full_policy") == "delete-oldest"):
-                archive.trim_archives(d, (s["floor_gb"] + s["archive_margin_gb"]) * prune.GB, log=_log)
         except Exception as e:  # never let an archive bug kill the timer
             _log("[obsmon] archive error {!r}".format(e))
         return shutil.disk_usage(probe).free >= s["floor_gb"] * prune.GB

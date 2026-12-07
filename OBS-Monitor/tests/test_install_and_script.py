@@ -236,3 +236,85 @@ def test_archive_mode_launches_archiver_and_deletes_nothing(tmp_path, monkeypatc
         assert s._Api().prune() is True and len(launched) == 1                # below cap: no launch
     finally:
         s.script_unload()
+
+
+def test_delete_oldest_policy_trims_before_archiving_and_keeps_recording(tmp_path, monkeypatch):
+    fake = FakeObsModule()
+    monkeypatch.setitem(sys.modules, "obspython", fake)
+    epics_stub = types.ModuleType("epics")
+    epics_stub.__version__ = "stub"
+    epics_stub.PV = lambda name, **kw: types.SimpleNamespace(connected=False, disconnect=lambda: None)
+    epics_stub.ca = types.SimpleNamespace(use_initial_context=lambda: None)
+    monkeypatch.setitem(sys.modules, "epics", epics_stub)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    sys.modules.pop("obs_monitor_script", None)
+    import shutil as _sh
+    import obs_monitor_script as s
+    from obsmon import archive
+    launched = []
+    monkeypatch.setattr(archive, "launch_detached", lambda *a: launched.append(a) or 4242)
+    rec = tmp_path / "rec"; rec.mkdir(); (rec / prune.MARKER).touch()
+    for name in ("archive_2026-11-01_0000_to_2026-11-02_0000", "archive_2026-11-03_0000_to_2026-11-04_0000"):
+        (rec / name).mkdir()
+        (rec / name / "monitor_x.mkv").write_bytes(b"\0" * 10)
+        (rec / name / archive.MANIFEST).write_text(json.dumps(
+            {"status": "complete", "chunks": {"monitor_x.mkv": {"state": "done"}}}))
+    for h in (1, 3):                                     # one closed chunk, one being written
+        n = rec / "monitor_2026-12-07_0{}-00-00.mkv".format(h)
+        n.write_bytes(b"\0" * 1000)
+        t = time.time() - 3600 * (4 - h)
+        os.utime(n, (t, t))
+    oldest = rec / "archive_2026-11-01_0000_to_2026-11-02_0000"
+    Usage = type("U", (), {})
+    def disk_usage(p):
+        u = Usage(); u.free = 21e9 if not oldest.exists() else 14e9   # below the 15 GB floor until trimmed
+        return u
+    monkeypatch.setattr(_sh, "disk_usage", disk_usage)
+    settings = {}
+    s.script_defaults(settings)
+    settings.update(record_dir=str(rec), floor_gb=15, archive_old=True, archive_margin_gb=5,
+                    archive_full_policy="delete-oldest")
+    s.script_load(settings)
+    try:
+        assert s._Api().prune() is True                  # keeps recording at this boundary
+        assert not oldest.exists()
+        assert (rec / "archive_2026-11-03_0000_to_2026-11-04_0000").is_dir()   # newest archive kept
+        assert launched == []                            # 21 GB free, 1 kB closed: no tiny archive run
+        assert len(list(rec.glob("monitor_*.mkv"))) == 2
+    finally:
+        s.script_unload()
+
+
+@pytest.mark.control
+def test_stop_policy_does_not_trim(tmp_path, monkeypatch):
+    fake = FakeObsModule()
+    monkeypatch.setitem(sys.modules, "obspython", fake)
+    epics_stub = types.ModuleType("epics")
+    epics_stub.__version__ = "stub"
+    epics_stub.PV = lambda name, **kw: types.SimpleNamespace(connected=False, disconnect=lambda: None)
+    epics_stub.ca = types.SimpleNamespace(use_initial_context=lambda: None)
+    monkeypatch.setitem(sys.modules, "epics", epics_stub)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    sys.modules.pop("obs_monitor_script", None)
+    import shutil as _sh
+    import obs_monitor_script as s
+    from obsmon import archive
+    monkeypatch.setattr(archive, "launch_detached", lambda *a: 4242)
+    rec = tmp_path / "rec"; rec.mkdir(); (rec / prune.MARKER).touch()
+    for name in ("archive_2026-11-01_0000_to_2026-11-02_0000", "archive_2026-11-03_0000_to_2026-11-04_0000"):
+        (rec / name).mkdir()
+        (rec / name / archive.MANIFEST).write_text(json.dumps({"status": "complete", "chunks": {}}))
+    Usage = type("U", (), {})
+    def disk_usage(p):
+        u = Usage(); u.free = 14e9
+        return u
+    monkeypatch.setattr(_sh, "disk_usage", disk_usage)
+    settings = {}
+    s.script_defaults(settings)
+    settings.update(record_dir=str(rec), floor_gb=15, archive_old=True, archive_margin_gb=5)
+    s.script_load(settings)
+    try:
+        assert s._Api().prune() is False                 # policy "stop": floor not met -> DISK_LOW
+        assert len(list(rec.glob("archive_*"))) == 2
+    finally:
+        s.script_unload()
