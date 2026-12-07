@@ -219,7 +219,7 @@ def test_archive_mode_launches_archiver_and_deletes_nothing(tmp_path, monkeypatc
     monkeypatch.setattr(archive, "launch_detached", lambda *a, **kw: launched.append(a) or 4242)
     settings = {}
     s.script_defaults(settings)
-    assert settings["archive_old"] is False            # off until Alma approves the quality sample
+    assert settings["archive_old"] is True and settings["archive_crf"] == 42   # Alma 2026-12-07
     rec = tmp_path / "rec"; rec.mkdir(); (rec / prune.MARKER).touch()
     for h in (1, 3, 5):
         (rec / "monitor_2026-12-07_0{}-00-00.mkv".format(h)).write_bytes(b"\0" * 2_000_000)
@@ -341,7 +341,7 @@ def test_load_logs_effective_archive_settings(tmp_path, monkeypatch):
     s.script_load(settings)
     try:
         line = [l for l in logs if "old chunks:" in l]
-        assert len(line) == 1 and "crf 30" in line[0] and "delete-oldest" in line[0]
+        assert len(line) == 1 and "crf 42" in line[0] and "delete-oldest" in line[0]
         assert ("ARCHIVE" in line[0]) == settings["archive_old"]
     finally:
         s.script_unload()

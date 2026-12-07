@@ -128,11 +128,11 @@ def script_defaults(settings):
     obs.obs_data_set_default_string(settings, "record_dir", "~/Videos/monitor")
     obs.obs_data_set_default_int(settings, "cap_gb", 20)
     obs.obs_data_set_default_int(settings, "floor_gb", 15)
-    obs.obs_data_set_default_bool(settings, "archive_old", False)  # on after Alma approves the quality sample
+    obs.obs_data_set_default_bool(settings, "archive_old", True)   # Alma 2026-12-07: "start archiving"
     obs.obs_data_set_default_int(settings, "archive_margin_gb", 5)
     # "delete-oldest": oldest archive folders go below the floor; "stop": recording stops there instead
     obs.obs_data_set_default_string(settings, "archive_full_policy", "delete-oldest")  # Alma 2026-12-07
-    obs.obs_data_set_default_int(settings, "archive_crf", 30)   # quality: higher = smaller; Alma asked for harder
+    obs.obs_data_set_default_int(settings, "archive_crf", 42)   # Alma 2026-12-07 (review page, CRF 42)
     obs.obs_data_set_default_string(settings, "text_source", "Status overlay")
     obs.obs_data_set_default_int(settings, "refresh_window_s", 1)
 

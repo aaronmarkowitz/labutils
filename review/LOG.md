@@ -16,3 +16,9 @@ Page: https://claude.ai/artifact/8btSsBdh9sUPmijmaqARVY · answers submitted 202
 - Disk-full policy: **delete the oldest archive folder** (whole folders, oldest first, never the newest,
   only below the 15 GB floor). Implemented as `archive_full_policy = "delete-oldest"`; the trim-first
   fix that makes it keep recording at that boundary is 418371c (after the reviewed sha).
+
+## 2026-12-07 — OBS-Monitor archive compression (page reviewed at f31bdd1)
+Page: https://claude.ai/artifact/HUh32ewyoSgHx18HYg8Cu4 (v2) · answers submitted 2026-12-07T17:29Z
+- Compression level: **CRF 42** (6.7–7.4 MB per 2-h recording; projected 123–145 days of history with
+  delete-oldest). Alma in chat: "start archiving". Applied as code defaults archive_old = True,
+  archive_crf = 42, archive.ENCODE crf = 42 (so a manual run without --crf also uses 42).

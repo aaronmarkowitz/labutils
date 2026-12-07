@@ -48,7 +48,8 @@ MAX_ATTEMPTS = 2   # a chunk that fails to encode twice is moved into the archiv
 # (single job), SSIM 0.998 over every 600th frame. x264's default keyframe spacing (125 s) is kept:
 # -g 20 (10 s, as recorded) made files 67 % larger; an exact seek still takes 0.28 s (0.22 s original).
 # The audio track is dropped: the monitor records digital silence (-91 dB).
-ENCODE = {"preset": "medium", "crf": 30, "threads": 2}
+# Alma chose CRF 42 on 2026-12-07 (6.7-7.4 MB per 2-h chunk, still and busiest samples).
+ENCODE = {"preset": "medium", "crf": 42, "threads": 2}
 
 
 # ------------------------------------------------------------------ selection and trigger
