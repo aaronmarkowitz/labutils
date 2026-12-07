@@ -1,0 +1,90 @@
+{
+ "title": "Monitor Archive Review",
+ "id": "2026-12-07-obs-archive",
+ "h1": "Monitor archive: built and tested on copies, waiting for two choices before it touches real recordings",
+ "meta": {"repo": "labutils", "branch": "feat/obs-monitor", "sha": "71f8c93", "date": "2026-12-07", "minutes": 5},
+ "stale_note": "Stale if feat/obs-monitor moves past 71f8c93",
+ "intro_html": "<p><b>Verdict:</b> I recommend accepting the compression shown below and letting the oldest archive folders be deleted when the disk fills. The archiver compresses closed recordings about 3.5 times and keeps them in one dated folder per run inside <code>~/Videos/monitor</code>. It is off: it has only run on copies.</p><p><b>Deadline, early on 2026-12-10:</b> if it is still off then, today's clean-up starts deleting the oldest recordings (from 2026-12-04). Nothing else is lost.</p><p><b>2 decisions for you, 5 choices I made, 1 correction.</b> All reversible. Turning it on means a stop, a settings change and a restart: about a minute without recording.</p>",
+ "facts": [
+  {"k": "Size", "v_html": "2-hour recording 256 MB → 74 MB"},
+  {"k": "Quality", "v_html": "SSIM 0.998, where 1 means identical (every 600th frame of 2 h)"},
+  {"k": "Encode time", "v_html": "about 4.4 min per 2-hour recording at lowest priority; no dropped monitor frames while it ran"},
+  {"k": "Tests", "v_html": "69 pass, including a truncated archive copy caught with the original kept"},
+  {"k": "Disk now", "v_html": "23.05 GB free, floor 15 GB, recordings 6.90 GB"}
+ ],
+ "sections": [
+  {
+   "id": "decisions",
+   "title": "Two decisions for you",
+   "minutes": 3,
+   "cards": [
+    {
+     "slug": "archive-quality",
+     "kind": "decide",
+     "title": "Is this compression good enough for the archive?",
+     "tags": ["measured"],
+     "body_html": "<p>The same frame (2026-12-07 07:53) from the original recording (top or left) and the archive copy (bottom or right). Archive copies use H.264, quality setting 30 (lower means better and bigger), same size and frame rate.</p><p><img src=\"figs-1207/settings_compare.png\" alt=\"Camera settings panel, original above archive copy\" style=\"max-width:100%\"></p><p><img src=\"figs-1207/particle_compare.png\" alt=\"Particle image, original left, archive copy right\" style=\"max-width:100%\"></p><p><img src=\"figs-1207/overlay_compare.png\" alt=\"Overlay and pump panel, original above archive copy\" style=\"max-width:100%\"></p>",
+     "fields": [
+      ["Does not show", "Fast motion. The test recording has a still scene; the archive keeps every frame, but fine detail in moving parts may blur more."],
+      ["What the checks would not catch", "A problem that shows only in another player. I checked the copies with ffmpeg, not VLC."]
+     ],
+     "options": [
+      {"key": "accept", "label": "Accept this quality", "rec": true, "if": "the settings, particle and overlay crops read the same to you.", "next": "With your disk-full choice I turn the archiver on: about a minute without recording. The first run compresses about 6.9 GB in about 2 hours."},
+      {"key": "smaller", "label": "Compress harder", "if": "you would trade some detail for more days kept.", "next": "I make a sample at a stronger setting and show it on the next page. The archiver stays off; the deadline above still applies."},
+      {"key": "no-archive", "label": "Don't archive; keep deleting", "if": "about 5 days of full-quality recordings is enough.", "next": "Nothing changes. The oldest recordings are deleted once free space falls below 15 GB."}
+     ],
+     "note_placeholder": "Anything in the crops you can't read (optional)"
+    },
+    {
+     "slug": "disk-full-policy",
+     "kind": "decide",
+     "title": "When the archives themselves fill the disk, what should happen?",
+     "tags": ["measured", "inferred"],
+     "body_html": "<p>Archives are never deleted unless you allow it. They grow by about 0.9 GB a day, against 3.1 GB a day for full-quality recordings. Projected from today's measured rates, assuming nothing else on the disk changes:</p><ul><li><b>Delete oldest archive folder:</b> archiving starts in about 1 day, and the oldest folder is deleted for the first time at about day 14. The monitor never stops and keeps about 12 days.</li><li><b>Stop recording:</b> the monitor stops at about day 14 with about 16 days kept, and records nothing until someone frees space.</li><li><b>Today's clean-up, for comparison:</b> it deletes from day 2.7 and keeps about 5 days.</li></ul>",
+     "fields": [
+      ["Evidence", "<code>review/2026-12-07-disk-timeline.py</code> (on the branch), run 2026-12-07 11:23"],
+      ["What would flip this", "Other programs filling worker1's disk: the free space is shared, so these day counts are rough and could only get shorter."]
+     ],
+     "options": [
+      {"key": "delete-oldest", "label": "Delete the oldest archive folder", "rec": true, "if": "an unattended monitor that never stops matters more than keeping old weeks.", "next": "Whole folders go, oldest first, never the newest one, only when free space falls below 15 GB."},
+      {"key": "stop", "label": "Stop recording", "if": "you would rather nothing recorded is ever deleted automatically.", "next": "Recording stops at the 15 GB floor and restarts on its own once you free space."}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "made",
+   "title": "Choices I made",
+   "minutes": 1,
+   "cards": [
+    {"slug": "trigger-disk", "kind": "report", "title": "It also starts when free space runs low, not only at 20 GB", "tags": ["measured", "inferred"], "body_html": "<p>You asked for archiving when the 20 GB cap is reached. The disk would hit its 15 GB floor first (23 GB free today), and the old clean-up would delete recordings before 20 GB was ever reached. So it also starts when free space is below 20 GB and at least 3 GB (about a day) is waiting. Settings <code>archive_margin_gb</code> and <code>--min-batch-gb</code> reverse it.</p>"},
+    {"slug": "audio-dropped", "kind": "report", "title": "The archive copies have no sound track", "tags": ["measured"], "body_html": "<p>The monitor's audio is digital silence (−91 dB) yet takes 29 MB of every 256 MB recording. To reverse: copy the audio in <code>obsmon/archive.py::encode</code>. When I restart the monitor to turn the archiver on, I will also switch off its audio track, saving about 0.35 GB a day.</p>"},
+    {"slug": "keyframes", "kind": "report", "title": "Default keyframe spacing", "tags": ["measured"], "body_html": "<p>A keyframe is a full picture the player can jump to. Archive copies keep one every 125 s, against 10 s in the originals. Jumping to an exact time still takes 0.28 s, against 0.22 s; 10 s spacing made the files 67% bigger.</p>"},
+    {"slug": "safe-removal", "kind": "report", "title": "An original is removed only after its copy is checked", "tags": ["measured"], "body_html": "<p>Each copy is decoded and must match the original's frame count and length (within 1 s) before the original goes. A failed check keeps the original and stops the run. A recording that fails twice, or can't be read, is moved into the folder unchanged. <code>manifest.json</code> in each folder lists every file and its outcome.</p>"},
+    {"slug": "low-priority", "kind": "report", "title": "It runs apart from OBS, at lowest priority", "tags": ["measured"], "body_html": "<p>OBS starts it at a 2-hour boundary, as a separate process at lowest CPU and disk priority, capped at 2 encoder threads. Over a 5-minute test encode the live recording kept all its frames. Its log is <code>~/.config/obs-monitor/archive.log</code>.</p>"}
+   ]
+  },
+  {
+   "id": "corrections",
+   "title": "Correction",
+   "minutes": 1,
+   "cards": [
+    {"slug": "retention-correction", "kind": "report", "title": "Days before deleting starts: about 2.7 from today, not 5½", "tags": ["measured"], "body_html": "<p>I said earlier that the clean-up would start deleting after about 5½ days. From today's 23.05 GB free, the 15 GB floor and 3.1 GB a day, it starts in about 2.6–2.7 days, early on 2026-12-10.</p>"}
+   ]
+  }
+ ],
+ "steps": [],
+ "not_checked": [
+  "Archive copies played in VLC or another player (only ffmpeg decoded them).",
+  "A full archive run on the real folder (only test copies and one copied 2-hour recording).",
+  "The lagged-frame count OBS reports for the recording that was live during the test encode; OBS prints it when that file closes at 12:53.",
+  "Other programs filling worker1's disk (the day counts assume none).",
+  "OBS's own log grows about 30 MB a day from the window re-capture messages: 63 MB since 2026-12-05. Not acted on."
+ ],
+ "links": [
+  {"label": "Archiver code (obsmon/archive.py at 71f8c93)", "href": "https://github.com/aaronmarkowitz/labutils/blob/71f8c93/OBS-Monitor/obsmon/archive.py"},
+  {"label": "Archiver tests", "href": "https://github.com/aaronmarkowitz/labutils/blob/71f8c93/OBS-Monitor/tests/test_archive.py"},
+  {"label": "Disk timeline script", "href": "https://github.com/aaronmarkowitz/labutils/blob/71f8c93/review/2026-12-07-disk-timeline.py"},
+  {"label": "Changes since the last review", "href": "https://github.com/aaronmarkowitz/labutils/compare/b49f3da...71f8c93"}
+ ]
+}

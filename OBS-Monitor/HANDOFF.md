@@ -1,5 +1,24 @@
 # OBS-Monitor — HANDOFF
 
+## §0a Archiver (2026-12-07, branch feat/obs-monitor @ 71f8c93) — built, OFF, waiting on Alma
+Ask (Alma): "when the 20GB cap is reached, the existing videos are compressed and archived in a single
+folder titled by its date range and left in the monitor folder."
+- `obsmon/archive.py`: compresses closed chunks into `~/Videos/monitor/archive_<start>_to_<end>/`
+  (libx264 CRF 30 medium, video only), verifies each by decoding, then removes the original.
+  Trigger: live >= cap_gb, or free < floor+margin with >= 3 GB closed, or free < floor.
+  69 tests pass; end-to-end detached launch checked on temp copies. Never run on real chunks.
+- Measured: real 2-h chunk 256 -> 74 MB, SSIM 0.998, ~4.4 min encode, no live frame gaps during it.
+- Review page (2 decisions: quality, disk-full policy): https://claude.ai/artifact/8btSsBdh9sUPmijmaqARVY
+  (spec `../review/2026-12-07-obs-archive.spec.json`). Read answers: ArtifactData get review/answers.
+- DEADLINE: today's pruner starts deleting the oldest live chunks around 2026-12-10 early morning
+  (23.05 GB free on 12-07 11:20, floor 15, 3.1 GB/day).
+- To arm after approval: `stop_monitor_obs.sh`; set `archive_old: true`, `archive_full_policy`
+  (stop | delete-oldest) in the Monitor scene collection's script settings
+  (~/.config/obs-monitor/obs-studio/basic/scenes/Monitor.json) and, as reported on the page, disable
+  the silent audio track in the profile; `run_monitor_obs.sh` (detached); then
+  `python -m obsmon.archive --dir ~/Videos/monitor --dry-run` and watch ~/.config/obs-monitor/archive.log.
+- Noted, not acted on: the OBS log grows ~30 MB/day (xcompcap re-apply lines).
+
 ## §0 Current state (2026-12-04)
 
 **Running now (since 2026-12-05 10:52:10, unattended):** monitor OBS with window capture re-read every

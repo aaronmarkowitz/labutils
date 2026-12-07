@@ -1,0 +1,285 @@
+<title>Monitor Archive Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column (46rem); a sticky bar carries progress, Copy answers and Finish.
+   Template: ~/.claude/skills/review-page/page.html, filled by render.py. Keep tokens and script. */
+:root{
+  --bg:#f5f7f6; --panel:#ffffff; --ink:#1b2321; --muted:#5a6662; --line:#d6dedb;
+  --accent:#1f6f62; --accent-ink:#ffffff; --accent-soft:#e1efeb;
+  --warn:#94580a; --warn-soft:#fbefd9; --bad:#a3352b; --bad-soft:#f8e2df; --ok:#2f7a3a; --ok-soft:#e3f1e5;
+  --quote:#edf1ef; --info:#3b5c99; --info-soft:#e4eaf6;
+  --f-head:"Space Grotesk",system-ui,sans-serif; --f-body:"IBM Plex Sans",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#111615; --panel:#19201e; --ink:#e3eae7; --muted:#97a39f; --line:#2b3532;
+  --accent:#5cc2ae; --accent-ink:#0c1312; --accent-soft:#1c312c;
+  --warn:#e6b05a; --warn-soft:#33281a; --bad:#ec8b80; --bad-soft:#3a1f1c; --ok:#74c483; --ok-soft:#1d3021;
+  --quote:#1f2725; --info:#9db5e8; --info-soft:#1e2638; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#111615; --panel:#19201e; --ink:#e3eae7; --muted:#97a39f; --line:#2b3532;
+  --accent:#5cc2ae; --accent-ink:#0c1312; --accent-soft:#1c312c;
+  --warn:#e6b05a; --warn-soft:#33281a; --bad:#ec8b80; --bad-soft:#3a1f1c; --ok:#74c483; --ok-soft:#1d3021;
+  --quote:#1f2725; --info:#9db5e8; --info-soft:#1e2638; color-scheme:dark}
+body{background:var(--bg);color:var(--ink);font:15px/1.58 var(--f-body)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--panel)}
+.wrap{max-width:46rem;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 5rem}
+h1,h2,h3{font-family:var(--f-head);text-wrap:balance;line-height:1.22;margin:0}
+h1{font-size:1.75rem;margin-top:1.4rem} h2{font-size:1.28rem} h3{font-size:1.04rem}
+p{margin:.55rem 0} a{color:var(--accent)} code{font:.86em var(--f-mono);overflow-wrap:anywhere}
+ul,ol{padding-left:1.2rem} li{margin:.2rem 0}
+.meta{font:.8rem var(--f-mono);color:var(--muted);margin-top:.35rem;overflow-wrap:anywhere}
+.stale{font-size:.82rem;color:var(--muted)}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+.bar .inner{max-width:46rem;margin:0 auto;display:flex;flex-wrap:wrap;gap:.45rem 1rem;align-items:center;padding-block:.5rem;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.prog{font:600 .9rem var(--f-head);font-variant-numeric:tabular-nums}
+.meter{flex:1 1 6rem;height:6px;background:var(--line);border-radius:3px;overflow:hidden;min-width:5rem}
+.meter i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.save{font-size:.8rem;color:var(--muted);flex-basis:100%}
+button{font:600 .86rem var(--f-body);border-radius:6px;padding:.42rem .78rem;cursor:pointer;border:1px solid var(--accent);background:var(--panel);color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink)}
+button.mini{font-size:.76rem;padding:.2rem .5rem}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.6rem;margin:1rem 0}
+.facts div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.6rem .75rem;min-width:0}
+.facts b{display:block;font:600 .7rem var(--f-head);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+section.sec{margin-top:2.3rem;display:flex;flex-direction:column;gap:1rem}
+.sec>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:.3rem 1rem}
+.time{color:var(--muted);font-size:.85rem}
+article.pt,section.sec{scroll-margin-top:7.5rem}
+article.pt{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem 1rem .9rem;min-width:0}
+article.pt.done{border-color:var(--accent)}
+article.pt.report{border-style:dashed}
+.pt>header{display:flex;gap:.5rem;align-items:baseline;flex-wrap:wrap}
+.state{margin-left:auto;font-size:.78rem;color:var(--muted)}
+.pt.done .state{color:var(--ok)}
+.tag{display:inline-block;font:600 .66rem var(--f-head);letter-spacing:.05em;text-transform:uppercase;border-radius:999px;padding:0 .45rem;border:1px solid}
+.tag.measured{color:var(--ok);border-color:var(--ok);background:var(--ok-soft)}
+.tag.source{color:var(--info);border-color:var(--info);background:var(--info-soft)}
+.tag.inferred{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}
+.tag.unchecked{color:var(--bad);border-color:var(--bad);background:var(--bad-soft)}
+dl.kv{display:grid;grid-template-columns:9.5rem 1fr;gap:.35rem .8rem;margin:.7rem 0;font-size:.92rem}
+dl.kv dt{font:600 .74rem var(--f-head);letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding-top:.15rem}
+dl.kv dd{margin:0;min-width:0}
+@media (max-width:540px){dl.kv{grid-template-columns:1fr} dl.kv dd{margin-bottom:.35rem}}
+blockquote{margin:.6rem 0;padding:.5rem .75rem;background:var(--quote);border-radius:6px;font-size:.92rem}
+blockquote .src{display:block;font:600 .68rem var(--f-head);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:.2rem}
+pre{white-space:pre-wrap;font:.8rem/1.5 var(--f-mono);background:var(--quote);padding:.6rem .7rem;border-radius:6px;overflow-x:auto;margin:.5rem 0}
+.scroll{overflow-x:auto} table{border-collapse:collapse;font-size:.88rem;width:100%}
+th,td{border-bottom:1px solid var(--line);padding:.35rem .5rem;text-align:left;vertical-align:top}
+th{font:600 .74rem var(--f-head);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+fieldset{border:0;padding:0;margin:.9rem 0 0;display:flex;flex-direction:column;gap:.5rem}
+legend{font:600 .76rem var(--f-head);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:.35rem}
+label.opt{display:grid;grid-template-columns:auto 1fr;gap:.15rem .6rem;padding:.55rem .7rem;border:1px solid var(--line);border-radius:8px;cursor:pointer;min-width:0}
+label.opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+label.opt input{margin-top:.28rem;accent-color:var(--accent)}
+.olabel{font-weight:600}
+.rec{display:inline-block;margin-left:.4rem;font:600 .66rem var(--f-head);letter-spacing:.05em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:0 .45rem;vertical-align:1px}
+.pc{grid-column:2;font-size:.86rem;color:var(--muted)} .pc b{color:var(--ink);font-weight:600}
+.boxhead{display:flex;align-items:center;gap:.5rem;margin-top:.8rem;font:600 .74rem var(--f-head);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.boxhead .sp{flex:1}
+textarea{width:100%;box-sizing:border-box;min-height:3.4rem;margin-top:.35rem;padding:.5rem .6rem;font:.92rem/1.5 var(--f-body);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;resize:vertical}
+textarea.words{min-height:7rem;border-color:var(--accent)}
+details{margin:.5rem 0} summary{cursor:pointer;color:var(--accent);font-weight:600}
+.finish{margin-top:2.4rem;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
+#copybox{width:100%;min-height:10rem;font:.8rem var(--f-mono)}
+.note{background:var(--warn-soft);border-radius:6px;padding:.5rem .7rem;font-size:.88rem}
+.cmd{display:flex;gap:.5rem;align-items:flex-start} .cmd pre{flex:1;min-width:0;margin:.3rem 0}
+.diagram{overflow-x:auto;margin:.6rem 0} .diagram svg{display:block;max-width:100%;height:auto}
+.diagram text{fill:var(--ink);font:12px var(--f-body)} .diagram .mut{fill:var(--muted)}
+@media (prefers-reduced-motion: reduce){.meter i{transition:none}}
+</style>
+<div class="bar"><div class="inner"><span class="prog" id="prog">0 answered</span>
+<span class="meter" aria-hidden="true"><i id="meter"></i></span>
+<button data-act="copy">Copy answers</button><button class="primary" data-act="finish">Finish</button>
+<span class="save" id="save">Answers save as you go.</span></div></div>
+<main class="wrap">
+<h1>Monitor archive: built and tested on copies, waiting for two choices before it touches real recordings</h1>
+<p class="meta">labutils · feat/obs-monitor @ 71f8c93 · 2026-12-07 · about 5 min</p>
+<p class="stale">Stale if feat/obs-monitor moves past 71f8c93</p>
+<p><b>Verdict:</b> I recommend accepting the compression shown below and letting the oldest archive folders be deleted when the disk fills. The archiver compresses closed recordings about 3.5 times and keeps them in one dated folder per run inside <code>~/Videos/monitor</code>. It is off: it has only run on copies.</p><p><b>Deadline, early on 2026-12-10:</b> if it is still off then, today's clean-up starts deleting the oldest recordings (from 2026-12-04). Nothing else is lost.</p><p><b>2 decisions for you, 5 choices I made, 1 correction.</b> All reversible. Turning it on means a stop, a settings change and a restart: about a minute without recording.</p>
+<div class="facts"><div><b>Size</b>2-hour recording 256 MB → 74 MB</div><div><b>Quality</b>SSIM 0.998, where 1 means identical (every 600th frame of 2 h)</div><div><b>Encode time</b>about 4.4 min per 2-hour recording at lowest priority; no dropped monitor frames while it ran</div><div><b>Tests</b>69 pass, including a truncated archive copy caught with the original kept</div><div><b>Disk now</b>23.05 GB free, floor 15 GB, recordings 6.90 GB</div></div>
+<section class="sec" id="decisions"><header><h2>Two decisions for you</h2><span class="time">about 3 min</span></header>
+<article class="pt" id="archive-quality" data-point="archive-quality" data-kind="decide">
+<header><h3>Is this compression good enough for the archive?</h3><span class="tag measured">measured</span><span class="state">not answered</span></header>
+<p>The same frame (2026-12-07 07:53) from the original recording (top or left) and the archive copy (bottom or right). Archive copies use H.264, quality setting 30 (lower means better and bigger), same size and frame rate.</p><p><img src="figs-1207/settings_compare.png" alt="Camera settings panel, original above archive copy" style="max-width:100%"></p><p><img src="figs-1207/particle_compare.png" alt="Particle image, original left, archive copy right" style="max-width:100%"></p><p><img src="figs-1207/overlay_compare.png" alt="Overlay and pump panel, original above archive copy" style="max-width:100%"></p>
+<dl class="kv"><dt>Does not show</dt><dd>Fast motion. The test recording has a still scene; the archive keeps every frame, but fine detail in moving parts may blur more.</dd><dt>What the checks would not catch</dt><dd>A problem that shows only in another player. I checked the copies with ffmpeg, not VLC.</dd></dl>
+<fieldset><legend>Your answer</legend>
+<label class="opt" for="archive-quality--accept"><input type="radio" id="archive-quality--accept" name="archive-quality" value="accept" data-rec="1"><span class="olabel">Accept this quality<span class="rec">Recommended</span></span><span class="pc"><b>Choose this if:</b> the settings, particle and overlay crops read the same to you.</span><span class="pc"><b>What happens next:</b> With your disk-full choice I turn the archiver on: about a minute without recording. The first run compresses about 6.9 GB in about 2 hours.</span></label>
+<label class="opt" for="archive-quality--smaller"><input type="radio" id="archive-quality--smaller" name="archive-quality" value="smaller"><span class="olabel">Compress harder</span><span class="pc"><b>Choose this if:</b> you would trade some detail for more days kept.</span><span class="pc"><b>What happens next:</b> I make a sample at a stronger setting and show it on the next page. The archiver stays off; the deadline above still applies.</span></label>
+<label class="opt" for="archive-quality--no-archive"><input type="radio" id="archive-quality--no-archive" name="archive-quality" value="no-archive"><span class="olabel">Don&#x27;t archive; keep deleting</span><span class="pc"><b>Choose this if:</b> about 5 days of full-quality recordings is enough.</span><span class="pc"><b>What happens next:</b> Nothing changes. The oldest recordings are deleted once free space falls below 15 GB.</span></label>
+</fieldset>
+<div class="boxhead"><span>Notes</span><span class="sp"></span><button class="mini" data-act="mic" hidden>Dictate</button></div><textarea id="note-archive-quality" data-for="archive-quality" data-field="note" placeholder="Anything in the crops you can&#x27;t read (optional)"></textarea>
+</article>
+<article class="pt" id="disk-full-policy" data-point="disk-full-policy" data-kind="decide">
+<header><h3>When the archives themselves fill the disk, what should happen?</h3><span class="tag measured">measured</span> <span class="tag inferred">inferred</span><span class="state">not answered</span></header>
+<p>Archives are never deleted unless you allow it. They grow by about 0.9 GB a day, against 3.1 GB a day for full-quality recordings. Projected from today's measured rates, assuming nothing else on the disk changes:</p><ul><li><b>Delete oldest archive folder:</b> archiving starts in about 1 day, and the oldest folder is deleted for the first time at about day 14. The monitor never stops and keeps about 12 days.</li><li><b>Stop recording:</b> the monitor stops at about day 14 with about 16 days kept, and records nothing until someone frees space.</li><li><b>Today's clean-up, for comparison:</b> it deletes from day 2.7 and keeps about 5 days.</li></ul>
+<dl class="kv"><dt>Evidence</dt><dd><code>review/2026-12-07-disk-timeline.py</code> (on the branch), run 2026-12-07 11:23</dd><dt>What would flip this</dt><dd>Other programs filling worker1's disk: the free space is shared, so these day counts are rough and could only get shorter.</dd></dl>
+<fieldset><legend>Your answer</legend>
+<label class="opt" for="disk-full-policy--delete-oldest"><input type="radio" id="disk-full-policy--delete-oldest" name="disk-full-policy" value="delete-oldest" data-rec="1"><span class="olabel">Delete the oldest archive folder<span class="rec">Recommended</span></span><span class="pc"><b>Choose this if:</b> an unattended monitor that never stops matters more than keeping old weeks.</span><span class="pc"><b>What happens next:</b> Whole folders go, oldest first, never the newest one, only when free space falls below 15 GB.</span></label>
+<label class="opt" for="disk-full-policy--stop"><input type="radio" id="disk-full-policy--stop" name="disk-full-policy" value="stop"><span class="olabel">Stop recording</span><span class="pc"><b>Choose this if:</b> you would rather nothing recorded is ever deleted automatically.</span><span class="pc"><b>What happens next:</b> Recording stops at the 15 GB floor and restarts on its own once you free space.</span></label>
+</fieldset>
+<div class="boxhead"><span>Notes</span><span class="sp"></span><button class="mini" data-act="mic" hidden>Dictate</button></div><textarea id="note-disk-full-policy" data-for="disk-full-policy" data-field="note" placeholder="Questions, conditions or follow-ups for Claude (optional)"></textarea>
+</article>
+</section>
+<section class="sec" id="made"><header><h2>Choices I made</h2><span class="time">about 1 min</span></header>
+<article class="pt report" id="trigger-disk" data-point="trigger-disk" data-kind="report">
+<header><h3>It also starts when free space runs low, not only at 20 GB</h3><span class="tag measured">measured</span> <span class="tag inferred">inferred</span><span class="state">reported</span></header>
+<p>You asked for archiving when the 20 GB cap is reached. The disk would hit its 15 GB floor first (23 GB free today), and the old clean-up would delete recordings before 20 GB was ever reached. So it also starts when free space is below 20 GB and at least 3 GB (about a day) is waiting. Settings <code>archive_margin_gb</code> and <code>--min-batch-gb</code> reverse it.</p>
+</article>
+<article class="pt report" id="audio-dropped" data-point="audio-dropped" data-kind="report">
+<header><h3>The archive copies have no sound track</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>The monitor's audio is digital silence (−91 dB) yet takes 29 MB of every 256 MB recording. To reverse: copy the audio in <code>obsmon/archive.py::encode</code>. When I restart the monitor to turn the archiver on, I will also switch off its audio track, saving about 0.35 GB a day.</p>
+</article>
+<article class="pt report" id="keyframes" data-point="keyframes" data-kind="report">
+<header><h3>Default keyframe spacing</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>A keyframe is a full picture the player can jump to. Archive copies keep one every 125 s, against 10 s in the originals. Jumping to an exact time still takes 0.28 s, against 0.22 s; 10 s spacing made the files 67% bigger.</p>
+</article>
+<article class="pt report" id="safe-removal" data-point="safe-removal" data-kind="report">
+<header><h3>An original is removed only after its copy is checked</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>Each copy is decoded and must match the original's frame count and length (within 1 s) before the original goes. A failed check keeps the original and stops the run. A recording that fails twice, or can't be read, is moved into the folder unchanged. <code>manifest.json</code> in each folder lists every file and its outcome.</p>
+</article>
+<article class="pt report" id="low-priority" data-point="low-priority" data-kind="report">
+<header><h3>It runs apart from OBS, at lowest priority</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>OBS starts it at a 2-hour boundary, as a separate process at lowest CPU and disk priority, capped at 2 encoder threads. Over a 5-minute test encode the live recording kept all its frames. Its log is <code>~/.config/obs-monitor/archive.log</code>.</p>
+</article>
+</section>
+<section class="sec" id="corrections"><header><h2>Correction</h2><span class="time">about 1 min</span></header>
+<article class="pt report" id="retention-correction" data-point="retention-correction" data-kind="report">
+<header><h3>Days before deleting starts: about 2.7 from today, not 5½</h3><span class="tag measured">measured</span><span class="state">reported</span></header>
+<p>I said earlier that the clean-up would start deleting after about 5½ days. From today's 23.05 GB free, the 15 GB floor and 3.1 GB a day, it starts in about 2.6–2.7 days, early on 2026-12-10.</p>
+</article>
+</section>
+<section class="sec" id="not-checked"><header><h2>Not checked</h2></header><ul><li>Archive copies played in VLC or another player (only ffmpeg decoded them).</li><li>A full archive run on the real folder (only test copies and one copied 2-hour recording).</li><li>The lagged-frame count OBS reports for the recording that was live during the test encode; OBS prints it when that file closes at 12:53.</li><li>Other programs filling worker1's disk (the day counts assume none).</li><li>OBS's own log grows about 30 MB a day from the window re-capture messages: 63 MB since 2026-12-05. Not acted on.</li></ul></section>
+<section class="sec" id="links"><header><h2>Links</h2></header><ul><li><a href="https://github.com/aaronmarkowitz/labutils/blob/71f8c93/OBS-Monitor/obsmon/archive.py">Archiver code (obsmon/archive.py at 71f8c93)</a></li><li><a href="https://github.com/aaronmarkowitz/labutils/blob/71f8c93/OBS-Monitor/tests/test_archive.py">Archiver tests</a></li><li><a href="https://github.com/aaronmarkowitz/labutils/blob/71f8c93/review/2026-12-07-disk-timeline.py">Disk timeline script</a></li><li><a href="https://github.com/aaronmarkowitz/labutils/compare/b49f3da...71f8c93">Changes since the last review</a></li></ul></section>
+<section class="finish" id="finish-sec"><h2>When you are done</h2>
+<p>Press <b>Finish</b>, then write <b>"review answers saved"</b> to Claude in the chat. If the status line says saving failed, press <b>Copy answers</b> and paste the text into the chat instead. Unanswered items stay unanswered; nothing is assumed.</p>
+<div class="actions"><button data-act="copy">Copy answers</button><button class="primary" data-act="finish">Finish</button></div>
+<p id="finished" class="note" hidden></p>
+<textarea id="copybox" hidden aria-label="Your answers as text"></textarea>
+</section>
+</main>
+<script>
+const PAGE = {"id": "2026-12-07-obs-archive", "title": "Monitor Archive Review", "sha": "71f8c93"};
+const KEY = "review-" + PAGE.id;
+const DOC = "review/answers";
+let state = {answers: {}, submittedAt: null};
+let db = null, ref = null, timer = null, dict = null, dictTarget = null;
+const $ = (s, e = document) => e.querySelector(s);
+const POINTS = [...document.querySelectorAll("article.pt[data-point]")].filter(c => c.querySelector("input[type=radio], textarea.words")).map(c => ({
+  id: c.dataset.point, title: c.querySelector("h3").textContent.trim(),
+  options: [...c.querySelectorAll("label.opt")].map(l => ({key: l.querySelector("input").value, label: l.querySelector(".olabel").firstChild.textContent.trim()})),
+  rec: (c.querySelector("label.opt input[data-rec]") || {}).value || null
+}));
+
+function loadLocal(){ try { const t = localStorage.getItem(KEY); if (t) state = JSON.parse(t); } catch (e) {} state.answers = state.answers || {}; }
+function saveLocal(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+function status(m){ const el = $("#save"); if (el) el.textContent = m; }
+function answered(a){ return !!(a && (a.choice || (a.words && a.words.trim()))); }
+
+function render(){
+  let n = 0;
+  for (const p of POINTS){
+    const a = state.answers[p.id] || {};
+    const card = document.querySelector(`[data-point="${p.id}"]`);
+    for (const r of card.querySelectorAll("input[type=radio]")) r.checked = r.value === a.choice;
+    for (const ta of card.querySelectorAll("textarea[data-for]")) if (document.activeElement !== ta) ta.value = a[ta.dataset.field] || "";
+    const done = answered(a); card.classList.toggle("done", done);
+    const old = done && a.sha && a.sha !== PAGE.sha;
+    card.querySelector(".state").textContent = old ? "answered on an older version: check it" : done ? "answered" : "not answered";
+    if (done) n++;
+  }
+  $("#prog").textContent = `${n} of ${POINTS.length} answered`;
+  $("#meter").style.width = (POINTS.length ? 100 * n / POINTS.length : 0) + "%";
+}
+
+function scheduleRemote(){
+  saveLocal();
+  if (!ref){ status("Saved in this browser only. Use Copy answers to send them."); return; }
+  status("Saving...");
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    try {
+      await ref.set({answers: state.answers, submittedAt: state.submittedAt || null, updated: Date.now(), page: PAGE.id, reviewed: PAGE.sha});
+      status("Saved for Claude at " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}));
+    } catch (e) { status("Could not save online (" + (e && e.code || "error") + "). Use Copy answers instead."); }
+  }, 900);
+}
+function setAnswer(id, patch){ state.answers[id] = Object.assign({}, state.answers[id] || {}, patch, {t: Date.now(), sha: PAGE.sha}); render(); scheduleRemote(); }
+
+function answersText(){
+  const L = [`Review answers: ${PAGE.title} (${PAGE.id}, reviewed ${PAGE.sha})` + (state.submittedAt ? `, finished ${state.submittedAt}` : ", not finished")];
+  for (const p of POINTS){
+    const a = state.answers[p.id] || {}; const o = p.options.find(x => x.key === a.choice);
+    L.push("", `${p.title} [${p.id}]`);
+    if (p.options.length) L.push("  answer: " + (o ? o.label + (a.choice === p.rec ? " (recommended)" : "") : "not answered"));
+    if (a.note && a.note.trim()) L.push("  note: " + a.note.trim().replace(/\n/g, "\n        "));
+    if (a.words && a.words.trim()) L.push("  in my words:\n    " + a.words.trim().replace(/\n/g, "\n    "));
+  }
+  return L.join("\n");
+}
+async function copyAnswers(){
+  const text = answersText(), box = $("#copybox"); box.value = text; box.hidden = false;
+  try { await navigator.clipboard.writeText(text); status("Copied. Paste it into the chat with Claude."); }
+  catch (e) { box.focus(); box.select(); status("Copy the selected text in the box at the end of the page."); }
+}
+function finish(){
+  state.submittedAt = new Date().toISOString(); render(); scheduleRemote();
+  const open = POINTS.filter(p => !answered(state.answers[p.id])).map(p => p.title);
+  const f = $("#finished"); f.hidden = false;
+  f.textContent = (open.length ? `Still unanswered: ${open.join("; ")}. ` : "Everything is answered. ") + 'Now write "review answers saved" to Claude in the chat.';
+  f.scrollIntoView({block: "nearest"});
+}
+async function copyText(btn){
+  const t = btn.dataset.copy || (btn.closest(".cmd") && btn.closest(".cmd").querySelector("pre").textContent) || "";
+  try { await navigator.clipboard.writeText(t); btn.textContent = "Copied"; } catch (e) { btn.textContent = "Select it"; }
+  setTimeout(() => btn.textContent = "Copy", 1600);
+}
+function useDraft(btn){
+  const card = btn.closest("article.pt"), ta = card.querySelector("textarea.words"), src = card.querySelector(".draft");
+  if (ta && src && !ta.value.trim()){ ta.value = src.innerText.trim(); setAnswer(card.dataset.point, {words: ta.value}); }
+}
+async function toggleMic(btn){
+  if (!dict) return;
+  const ta = btn.closest(".boxhead").nextElementSibling;
+  if (dictTarget === ta){ try { await dict.stop(); } catch (e) {} return; }
+  dictTarget = ta; btn.textContent = "Stop";
+  try { await dict.start(); } catch (e) { dictTarget = null; btn.textContent = "Dictate"; status(e && e.code === "not_granted" ? "Dictation is off for this page; typing works." : "Dictation did not start."); }
+}
+function wire(){
+  document.addEventListener("change", e => { const r = e.target; if (r.type === "radio" && r.closest("article.pt")) setAnswer(r.name, {choice: r.value}); });
+  document.addEventListener("input", e => { const t = e.target; if (t.tagName === "TEXTAREA" && t.dataset.for) setAnswer(t.dataset.for, {[t.dataset.field]: t.value}); });
+  document.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.act === "copy") copyAnswers(); else if (b.dataset.act === "finish") finish();
+    else if (b.dataset.act === "copytext") copyText(b); else if (b.dataset.act === "draft") useDraft(b);
+    else if (b.dataset.act === "mic") toggleMic(b);
+  });
+}
+async function connect(){
+  try { db = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch (e) { db = null; }
+  try { dict = window.claude && window.claude.use ? await window.claude.use("dictation") : null; } catch (e) { dict = null; }
+  if (dict){
+    for (const b of document.querySelectorAll("[data-act=mic]")) b.hidden = false;
+    dict.onFinal(({text}) => { if (!dictTarget) return; const ta = dictTarget; ta.value = (ta.value ? ta.value.replace(/\s*$/, " ") : "") + text; setAnswer(ta.dataset.for, {[ta.dataset.field]: ta.value}); });
+    dict.onState(({state: s}) => { if (s === "idle"){ dictTarget = null; for (const b of document.querySelectorAll("[data-act=mic]")) b.textContent = "Dictate"; } });
+  }
+  if (!db){ status("Saved in this browser only. Use Copy answers to send them."); return; }
+  ref = db.doc(DOC);
+  try {
+    const snap = await ref.get();
+    if (snap.exists){
+      const remote = snap.data() || {};
+      for (const [id, a] of Object.entries(remote.answers || {})){ const mine = state.answers[id]; if (!mine || (a.t || 0) > (mine.t || 0)) state.answers[id] = a; }
+      state.submittedAt = state.submittedAt || remote.submittedAt || null; saveLocal(); render();
+    }
+    status("Connected: your answers save for Claude as you go.");
+  } catch (e) { status("Could not reach the saved answers (" + (e && e.code || "error") + "). Use Copy answers."); }
+}
+loadLocal(); render(); wire(); connect();
+</script>
