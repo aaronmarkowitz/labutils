@@ -1,0 +1,62 @@
+{
+ "title": "Archive Compression Choice",
+ "id": "2026-12-07-obs-archive-crf",
+ "h1": "Monitor archive: stronger compression samples. Pick one and I turn the archiver on",
+ "meta": {"repo": "labutils", "branch": "feat/obs-monitor", "sha": "42e545c", "date": "2026-12-07", "minutes": 3},
+ "stale_note": "Stale if feat/obs-monitor moves past 42e545c",
+ "intro_html": "<p><b>Verdict:</b> I recommend CRF 38. It is 10 MB per 2-hour recording instead of 256 MB, the camera settings read the same, and the projection keeps about 110 days. The archiver is still off. Your two answers from the last page are applied: compress harder, and delete the oldest archive folder when the disk fills.</p><p><b>Deadline, early on 2026-12-10:</b> if the archiver is still off then, today's clean-up starts deleting the oldest recordings (from 2026-12-04).</p><p><b>1 decision.</b> Turning the archiver on takes about a minute without recording. It is reversible: the setting can be switched back.</p>",
+ "facts": [
+  {"k": "Sample", "v_html": "one real 2-hour recording, 2026-12-07 06:53–08:53"},
+  {"k": "Rehearsal", "v_html": "69 copied early recordings (two frame sizes, 0.65 GB): all 69 archived and verified, none failed, newest left alone"},
+  {"k": "Tests", "v_html": "73 pass"}
+ ],
+ "sections": [
+  {
+   "id": "decision",
+   "title": "One decision",
+   "minutes": 2,
+   "cards": [
+    {
+     "slug": "archive-crf",
+     "kind": "decide",
+     "title": "Which compression level for the archive?",
+     "tags": ["measured", "inferred"],
+     "body_html": "<p>CRF is the encoder's quality setting: higher means smaller and blurrier. Every option keeps every frame. Same frame, from top: original, then CRF 34, 38 and 42. Tap an image for full size.</p><p><a href=\"figs/settings_ladder.png\"><img src=\"figs/settings_ladder.png\" alt=\"Camera settings panel: original, CRF 34, 38, 42 from top\" style=\"max-width:100%\"></a></p><p>Particle image: original top left, CRF 34 top right, 38 bottom left, 42 bottom right.</p><p><a href=\"figs/particle_ladder.png\"><img src=\"figs/particle_ladder.png\" alt=\"Particle image at four quality levels\" style=\"max-width:100%\"></a></p><p>Overlay text: original, CRF 38, CRF 42.</p><p><a href=\"figs/overlay_ladder.png\"><img src=\"figs/overlay_ladder.png\" alt=\"Overlay text: original, CRF 38, CRF 42\" style=\"max-width:100%\"></a></p><table><tr><th>CRF</th><th>MB per 2 h</th><th>Camera-image similarity, worst frame</th><th>Days kept (projected)</th></tr><tr><td>30 (last page)</td><td>74</td><td>n/a</td><td>13</td></tr><tr><td>34</td><td>25</td><td>0.997</td><td>33</td></tr><tr><td>38</td><td>10</td><td>0.995</td><td>110</td></tr><tr><td>42</td><td>6.7</td><td>0.993</td><td>150</td></tr></table>",
+     "fields": [
+      ["How to read the numbers", "Similarity is SSIM on the camera image, 1 = identical, worst of 121 frames across the 2 hours. Days kept are from <code>review/2026-12-07-disk-timeline.py</code> with your delete-oldest choice, assuming nothing else fills the disk."],
+      ["Does not show", "A busy scene. This sample is mostly still. Moving images compress worse, so busy hours will take more space and blur more than shown here."]
+     ],
+     "options": [
+      {"key": "crf38", "label": "CRF 38", "rec": true, "if": "the settings, particle and overlay read fine to you in the third panel.", "next": "I restart the monitor with the archiver on (about a minute without recording), then archive the existing 6.9 GB at once, at low priority (a few hours)."},
+      {"key": "crf34", "label": "CRF 34", "if": "you want more detail in the particle image and a month of history is enough.", "next": "Same as CRF 38, at CRF 34."},
+      {"key": "crf42", "label": "CRF 42", "if": "the bottom panels are still good enough and you want the longest history.", "next": "Same as CRF 38, at CRF 42."},
+      {"key": "busy-sample", "label": "Show me a busy hour first", "if": "you want to judge moving images before choosing.", "next": "Tell me a time when the cameras showed motion. I sample it on the next page. The archiver stays off; the deadline above still applies."}
+     ],
+     "note_placeholder": "A different level, or a busy time to sample (optional)"
+    }
+   ]
+  },
+  {
+   "id": "made",
+   "title": "Choices I made",
+   "minutes": 1,
+   "cards": [
+    {"slug": "crf-setting", "kind": "report", "title": "Compression level is a setting, not code", "tags": ["measured"], "body_html": "<p>The OBS script setting \"Archive compression\" (<code>archive_crf</code>) goes to each archive run. Changing it later affects only new archive folders; each folder's <code>manifest.json</code> records the level it used.</p>"},
+    {"slug": "trim-first", "kind": "report", "title": "Delete-oldest keeps recording at that boundary", "tags": ["measured"], "body_html": "<p>When free space falls below 15 GB, the oldest archive folder is removed before anything else, so the next 2-hour file still starts. A test fails on the earlier code, which stopped recording for at least 10 minutes first.</p>"}
+   ]
+  }
+ ],
+ "steps": [],
+ "not_checked": [
+  "A busy or moving scene: all samples are from one mostly still 2-hour recording.",
+  "Archive copies played in VLC or another player (only ffmpeg decoded them).",
+  "A full archive run on the real folder (only copies).",
+  "Other programs filling worker1's disk (the day counts assume none)."
+ ],
+ "links": [
+  {"label": "Archiver code", "href": "https://github.com/aaronmarkowitz/labutils/blob/42e545c/OBS-Monitor/obsmon/archive.py"},
+  {"label": "Disk timeline script", "href": "https://github.com/aaronmarkowitz/labutils/blob/42e545c/review/2026-12-07-disk-timeline.py"},
+  {"label": "Changes since the last page", "href": "https://github.com/aaronmarkowitz/labutils/compare/71f8c93...42e545c"},
+  {"label": "Previous page (CRF 30 sample)", "href": "https://claude.ai/artifact/8btSsBdh9sUPmijmaqARVY"}
+ ]
+}

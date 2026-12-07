@@ -9,11 +9,14 @@ folder titled by its date range and left in the monitor folder."
   69 tests pass; end-to-end detached launch checked on temp copies. Never run on real chunks.
 - Measured: real 2-h chunk 256 -> 74 MB, SSIM 0.998, ~4.4 min encode, no live frame gaps during it.
 - Review page (2 decisions: quality, disk-full policy): https://claude.ai/artifact/8btSsBdh9sUPmijmaqARVY
+  Answered 16:38: compress harder; delete-oldest (applied, 612e682). Next page, CRF 34/38/42 samples
+  (recommend 38: 10 MB per 2 h): https://claude.ai/artifact/HUh32ewyoSgHx18HYg8Cu4
+  Rehearsal on 69 copied early chunks: all archived and verified, none failed (31 min, contended).
   (spec `../review/2026-12-07-obs-archive.spec.json`). Read answers: ArtifactData get review/answers.
 - DEADLINE: today's pruner starts deleting the oldest live chunks around 2026-12-10 early morning
   (23.05 GB free on 12-07 11:20, floor 15, 3.1 GB/day).
-- To arm after approval: `stop_monitor_obs.sh`; set `archive_old: true`, `archive_full_policy`
-  (stop | delete-oldest) in the Monitor scene collection's script settings
+- To arm after approval: `stop_monitor_obs.sh`; set `archive_old: true`, `archive_crf: <her choice>`
+  (policy default is delete-oldest) in the Monitor scene collection's script settings
   (~/.config/obs-monitor/obs-studio/basic/scenes/Monitor.json, `modules["scripts-tool"][0]["settings"]`,
   edit only after OBS has exited because OBS rewrites the file on exit); `run_monitor_obs.sh` (detached); then
   `python -m obsmon.archive --dir ~/Videos/monitor --dry-run` and watch ~/.config/obs-monitor/archive.log.
