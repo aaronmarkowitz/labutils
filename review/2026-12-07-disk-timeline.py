@@ -39,7 +39,10 @@ def sim(mode, days=60):
     return events, len(archives), kept_days, free
 
 
+import sys
+if len(sys.argv) > 1:                                # archive size in MB per 2-h chunk, e.g. 25.1 for CRF 34
+    RATIO = float(sys.argv[1]) / 256.4
 for mode in ("delete-chunks", "archive+stop", "archive+delete-oldest"):
-    ev, n, kept, free = sim(mode)
+    ev, n, kept, free = sim(mode, days=float(sys.argv[2]) if len(sys.argv) > 2 else 60)
     print("{:22s}".format(mode), "; ".join("{} at day {:.1f}".format(e, t) for e, t in ev),
           "| archives {} | recordings kept {:.1f} days | free {:.1f} GB".format(n, kept, free))
