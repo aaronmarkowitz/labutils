@@ -10,7 +10,9 @@ folder titled by its date range and left in the monitor folder."
 - Measured: real 2-h chunk 256 -> 74 MB, SSIM 0.998, ~4.4 min encode, no live frame gaps during it.
 - Review page (2 decisions: quality, disk-full policy): https://claude.ai/artifact/8btSsBdh9sUPmijmaqARVY
   Answered 16:38: compress harder; delete-oldest (applied, 612e682). Next page, CRF 34/38/42 samples
-  (recommend 38: 10 MB per 2 h): https://claude.ai/artifact/HUh32ewyoSgHx18HYg8Cu4
+  (v2, adds busiest-hour sample; recommend 38: 10-12 MB per 2 h, ~80-97 days): https://claude.ai/artifact/HUh32ewyoSgHx18HYg8Cu4
+  Arm via code defaults (archive_old True, archive_crf N) + test update, not a Monitor.json edit (install.py --force would undo it);
+  confirm the 'old chunks: ARCHIVE' line in the OBS log; manual first run needs --crf N.
   Rehearsal on 69 copied early chunks: all archived and verified, none failed (31 min, contended).
   (spec `../review/2026-12-07-obs-archive.spec.json`). Read answers: ArtifactData get review/answers.
 - DEADLINE: today's pruner starts deleting the oldest live chunks around 2026-12-10 early morning
