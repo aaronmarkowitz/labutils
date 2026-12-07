@@ -1,28 +1,18 @@
 # OBS-Monitor — HANDOFF
 
-## §0a Archiver (2026-12-07, branch feat/obs-monitor @ 71f8c93) — built, OFF, waiting on Alma
-Ask (Alma): "when the 20GB cap is reached, the existing videos are compressed and archived in a single
-folder titled by its date range and left in the monitor folder."
-- `obsmon/archive.py`: compresses closed chunks into `~/Videos/monitor/archive_<start>_to_<end>/`
-  (libx264 CRF 30 medium, video only), verifies each by decoding, then removes the original.
-  Trigger: live >= cap_gb, or free < floor+margin with >= 3 GB closed, or free < floor.
-  69 tests pass; end-to-end detached launch checked on temp copies. Never run on real chunks.
-- Measured: real 2-h chunk 256 -> 74 MB, SSIM 0.998, ~4.4 min encode, no live frame gaps during it.
-- Review page (2 decisions: quality, disk-full policy): https://claude.ai/artifact/8btSsBdh9sUPmijmaqARVY
-  Answered 16:38: compress harder; delete-oldest (applied, 612e682). Next page, CRF 34/38/42 samples
-  (v2, adds busiest-hour sample; recommend 38: 10-12 MB per 2 h, ~80-97 days): https://claude.ai/artifact/HUh32ewyoSgHx18HYg8Cu4
-  Arm via code defaults (archive_old True, archive_crf N) + test update, not a Monitor.json edit (install.py --force would undo it);
-  confirm the 'old chunks: ARCHIVE' line in the OBS log; manual first run needs --crf N.
-  Rehearsal on 69 copied early chunks: all archived and verified, none failed (31 min, contended).
-  (spec `../review/2026-12-07-obs-archive.spec.json`). Read answers: ArtifactData get review/answers.
-- DEADLINE: today's pruner starts deleting the oldest live chunks around 2026-12-10 early morning
-  (23.05 GB free on 12-07 11:20, floor 15, 3.1 GB/day).
-- To arm after approval: `stop_monitor_obs.sh`; set `archive_old: true`, `archive_crf: <her choice>`
-  (policy default is delete-oldest) in the Monitor scene collection's script settings
-  (~/.config/obs-monitor/obs-studio/basic/scenes/Monitor.json, `modules["scripts-tool"][0]["settings"]`,
-  edit only after OBS has exited because OBS rewrites the file on exit); `run_monitor_obs.sh` (detached); then
-  `python -m obsmon.archive --dir ~/Videos/monitor --dry-run` and watch ~/.config/obs-monitor/archive.log.
-- Noted, not acted on: the OBS log grows ~30 MB/day (xcompcap re-apply lines).
+## §0a Archiver (2026-12-07) — ON since 12:31, CRF 42, delete-oldest (Alma's review answers)
+- Code defaults (200f7a8): archive_old True, archive_crf 42, archive_full_policy delete-oldest; trim to floor+0.5 GB.
+  Answers logged in `../review/LOG.md`. Pages: https://claude.ai/artifact/8btSsBdh9sUPmijmaqARVY (quality,
+  policy) and https://claude.ai/artifact/HUh32ewyoSgHx18HYg8Cu4 (CRF 42 chosen).
+- Monitor restarted 12:31:22 -> 12:31:37 (15 s gap); OBS log line "old chunks: ARCHIVE (crf 42, ...)" confirmed;
+  watchdog restarted. The chunk that recorded beside four test encodes: 11756 frames / 5878 s, no lagged frames.
+- First run started by hand 12:33 (pid in ~/Videos/monitor/.archive.lock): 94 chunks 2026-12-04 16:28 ->
+  2026-12-07 12:31 into ~/Videos/monitor/archive_2026-12-04_1628_to_2026-12-07_1231/. Its archive.log
+  output appears only at exit (fixed for later runs, 95fa143, takes effect at next OBS restart).
+  Progress: `python3 -c "import json,glob,collections;m=json.load(open(glob.glob('$HOME/Videos/monitor/archive_*/manifest.json')[0]));print(collections.Counter(c['state'] for c in m['chunks'].values()))"`
+- Later runs start themselves at a 2-h boundary when free < 20 GB with >= 3 GB closed (about daily).
+- Not checked: archive playback in VLC; a fast-moving scene; a run started by OBS itself (only by hand).
+- Scratch to delete (Alma): /tmp/claude-1000/-home-controls/e09aeaba-7046-429e-9f2d-3f61e5591bf7/scratchpad/{enc,rehearse}
 
 ## §0 Current state (2026-12-04)
 
