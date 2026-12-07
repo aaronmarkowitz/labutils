@@ -16,6 +16,7 @@ chunks and pruned to a size cap and a free-disk floor.
 | `obsmon/reader.py` | Background thread, read-only `pyepics` gets every 2 s. Never writes a PV. |
 | `obsmon/controller.py` | Chunking, disk-floor stop, yielding to ad hoc recordings, auto-resume. |
 | `obsmon/adhoc.py` | Detects another OBS recording: an `obs-ffmpeg-mux` helper that neither descends from this OBS (it is started through `sh -c`) nor writes into the monitor's folder. |
+| `obsmon/archive.py` | Archive mode (OBS script setting "Archive old chunks", off by default): when live chunks reach `cap_gb` or free space drops below `floor_gb + archive_margin_gb`, the script starts this detached (nice 19, ionice idle). It re-encodes every closed chunk (libx264 CRF 30, video only) into `archive_<first start>_to_<last end>/` inside the monitor folder, verifies each copy by decoding it (packet count equal, duration within 1 s), then removes that original. `manifest.json` in the folder records the list and states, so an interrupted run resumes the same folder. Unreadable chunks, and chunks that fail twice, are moved in unchanged. Never deletes archives. `--dry-run`, `--now`; log `~/.config/obs-monitor/archive.log`. |
 | `obsmon/prune.py` | Deletes oldest `monitor_YYYY-MM-DD_hh-mm-ss.mkv` only, only in a dir with the marker, never the newest or anything < 2 min old. `--dry-run`, `--self-test`. |
 
 Overlay text from a live read-only sweep on 2026-12-04 (OBS not involved):
@@ -63,6 +64,7 @@ Budget (superseded estimate): ≤ 200 + 32 kbit/s → ≤ 2.5 GB/day upper bound
 ```
 cd OBS-Monitor && ~/.conda/envs/obs-monitoring/bin/python -m pytest -q     # 39 tests; -m control selects the 19 negative controls
 ~/.conda/envs/obs-monitoring/bin/python -m obsmon.prune --self-test
+~/.conda/envs/obs-monitoring/bin/python -m obsmon.archive --dir ~/Videos/monitor --dry-run
 ```
 
 ## Limitations

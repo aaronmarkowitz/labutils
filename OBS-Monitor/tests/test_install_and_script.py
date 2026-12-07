@@ -156,7 +156,7 @@ def test_obs_script_wiring(tmp_path, monkeypatch):
     (rec / prune.MARKER).touch()
     settings["record_dir"] = str(rec)
     settings["floor_gb"] = 1
-    assert len(s.script_properties()) == 11
+    assert len(s.script_properties()) == 13
     s.script_load(settings)
     try:
         assert len(fake.timers) == 1 and len(fake.events) == 1
@@ -199,5 +199,38 @@ def test_stop_file_stops_recording_and_holds(tmp_path, monkeypatch):
         s._state["ctl"].paused_at = 0          # would auto-resume now if the hold were not applied
         fake.timers[0]()
         assert fake.calls.count("start") == 1  # held while the stop file exists
+    finally:
+        s.script_unload()
+
+
+def test_archive_mode_launches_archiver_and_deletes_nothing(tmp_path, monkeypatch):
+    fake = FakeObsModule()
+    monkeypatch.setitem(sys.modules, "obspython", fake)
+    epics_stub = types.ModuleType("epics")
+    epics_stub.__version__ = "stub"
+    epics_stub.PV = lambda name, **kw: types.SimpleNamespace(connected=False, disconnect=lambda: None)
+    epics_stub.ca = types.SimpleNamespace(use_initial_context=lambda: None)
+    monkeypatch.setitem(sys.modules, "epics", epics_stub)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    sys.modules.pop("obs_monitor_script", None)
+    import obs_monitor_script as s
+    from obsmon import archive
+    launched = []
+    monkeypatch.setattr(archive, "launch_detached", lambda *a: launched.append(a) or 4242)
+    settings = {}
+    s.script_defaults(settings)
+    assert settings["archive_old"] is False            # off until Alma approves the quality sample
+    rec = tmp_path / "rec"; rec.mkdir(); (rec / prune.MARKER).touch()
+    for h in (1, 3, 5):
+        (rec / "monitor_2026-12-07_0{}-00-00.mkv".format(h)).write_bytes(b"\0" * 2_000_000)
+    settings.update(record_dir=str(rec), floor_gb=1, archive_old=True, archive_margin_gb=0)
+    s.script_load(settings)
+    try:
+        s._state["settings"]["cap_gb"] = 0.005         # 5 MB cap: 6 MB of chunks triggers
+        assert s._Api().prune() is True
+        assert len(launched) == 1 and launched[0][0] == str(rec)
+        assert len([n for n in os.listdir(rec) if n.endswith(".mkv")]) == 3   # nothing deleted in-process
+        s._state["settings"]["cap_gb"] = 1
+        assert s._Api().prune() is True and len(launched) == 1                # below cap: no launch
     finally:
         s.script_unload()

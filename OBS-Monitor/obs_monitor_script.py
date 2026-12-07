@@ -3,9 +3,11 @@
 * Overlay: polls the vacuum, trap-laser and UV-laser EPICS channels read-only on a
   background thread (obsmon.reader) and writes them into the text source
   "Status overlay" once a second.
-* Recording: obsmon.controller keeps recording in `chunk_minutes` chunks, prunes old
-  chunks (obsmon.prune) before each start, stops if the free-space floor cannot be
-  met, and yields while another OBS instance is recording (obsmon.adhoc).
+* Recording: obsmon.controller keeps recording in `chunk_minutes` chunks. Before each start it
+  either deletes the oldest chunks (obsmon.prune; "Archive old chunks" off) or, with it on,
+  starts a detached obsmon.archive run when the cap or the free-space margin is reached, which
+  compresses the closed chunks into one dated archive folder. Recording stops if the free-space
+  floor cannot be met; it can yield while another OBS instance is recording (obsmon.adhoc).
 
 OBS 26 runs scripts in the system libpython3.9; this file puts the obs-monitoring
 conda env's site-packages (pyepics) and this directory on sys.path first.
@@ -24,7 +26,7 @@ for _p in (_SITE, _HERE):
         sys.path.insert(0, _p)
 
 import obspython as obs  # noqa: E402
-from obsmon import adhoc, channels, controller, prune  # noqa: E402
+from obsmon import adhoc, archive, channels, controller, prune  # noqa: E402
 
 # A stop request file makes the script stop recording, so `stop_monitor_obs.sh` can then close OBS
 # without OBS 26's unconditional "Exit OBS? ... recordings will be shut down" prompt (it has no
@@ -69,6 +71,8 @@ class _Api:
     def prune(self):
         s = _state["settings"]
         d = os.path.expanduser(s["record_dir"])
+        if s.get("archive_old"):
+            return self._archive(s, d)
         try:
             plan = prune.prune(d, s["cap_gb"], s["floor_gb"], log=_log)
             return plan.floor_met
@@ -79,6 +83,24 @@ class _Api:
         except Exception as e:  # never let a pruning bug kill the timer
             _log("[obsmon] prune error {!r}".format(e))
             return True
+
+    def _archive(self, s, d):
+        """Archive mode: never deletes here; starts obsmon.archive detached when due."""
+        probe = d if os.path.isdir(d) else os.path.expanduser("~")
+        try:
+            why = archive.should_archive(d, s["cap_gb"] * prune.GB, s["floor_gb"] * prune.GB,
+                                         s["archive_margin_gb"] * prune.GB)
+            pending = archive.unfinished_archive(d)
+            busy = archive.running_pid(d)
+            if busy:
+                _log("[obsmon] archive run {} still going".format(busy))
+            elif why or pending:
+                log_path = os.path.join(os.path.dirname(STOP_FILE), "archive.log")
+                pid = archive.launch_detached(d, s["cap_gb"], s["floor_gb"], s["archive_margin_gb"], log_path)
+                _log("[obsmon] archive started (pid {}): {}".format(pid, why or "resuming " + pending))
+        except Exception as e:  # never let an archive bug kill the timer
+            _log("[obsmon] archive error {!r}".format(e))
+        return shutil.disk_usage(probe).free >= s["floor_gb"] * prune.GB
 
 
 # ------------------------------------------------------------------ OBS script API
@@ -95,6 +117,8 @@ def script_defaults(settings):
     obs.obs_data_set_default_string(settings, "record_dir", "~/Videos/monitor")
     obs.obs_data_set_default_int(settings, "cap_gb", 20)
     obs.obs_data_set_default_int(settings, "floor_gb", 15)
+    obs.obs_data_set_default_bool(settings, "archive_old", False)  # on after Alma approves the quality sample
+    obs.obs_data_set_default_int(settings, "archive_margin_gb", 5)
     obs.obs_data_set_default_string(settings, "text_source", "Status overlay")
     obs.obs_data_set_default_int(settings, "refresh_window_s", 1)
 
@@ -108,6 +132,8 @@ def script_properties():
     obs.obs_properties_add_text(p, "record_dir", "Recording folder (must match the profile)", obs.OBS_TEXT_DEFAULT)
     obs.obs_properties_add_int(p, "cap_gb", "Keep at most (GB)", 1, 400, 1)
     obs.obs_properties_add_int(p, "floor_gb", "Keep free on disk (GB)", 1, 400, 1)
+    obs.obs_properties_add_bool(p, "archive_old", "Archive old chunks (compress) instead of deleting them")
+    obs.obs_properties_add_int(p, "archive_margin_gb", "Archive when free space < floor + (GB)", 0, 100, 1)
     obs.obs_properties_add_text(p, "text_source", "Overlay text source", obs.OBS_TEXT_DEFAULT)
     obs.obs_properties_add_int(p, "refresh_window_s", "Re-read window captures every (s, 0 = off)", 0, 60, 1)
     obs.obs_properties_add_button(p, "pause", "Pause monitor", _on_pause)
@@ -124,6 +150,8 @@ def script_update(settings):
         "record_dir": obs.obs_data_get_string(settings, "record_dir"),
         "cap_gb": obs.obs_data_get_int(settings, "cap_gb"),
         "floor_gb": obs.obs_data_get_int(settings, "floor_gb"),
+        "archive_old": obs.obs_data_get_bool(settings, "archive_old"),
+        "archive_margin_gb": obs.obs_data_get_int(settings, "archive_margin_gb"),
         "text_source": obs.obs_data_get_string(settings, "text_source"),
         "refresh_window_s": obs.obs_data_get_int(settings, "refresh_window_s"),
     }
