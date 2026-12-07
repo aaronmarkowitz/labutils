@@ -197,6 +197,8 @@ def run(d: str, now: float = None, log: Callable[[str], None] = print,
             folder = os.path.join(d, name)
             m = json.load(open(os.path.join(folder, MANIFEST)))
             log("[obsmon.archive] resuming {}".format(name))
+            if "crf" in m.get("encode", {}):
+                ENCODE["crf"] = int(m["encode"]["crf"])      # finish a folder at the level it started with
         else:
             batch = closed_chunks(d, now)
             if not batch:

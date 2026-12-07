@@ -1,48 +1,46 @@
-"""Disk timeline for the monitor folder under three settings, in 2-h steps (1 GB = 1e9 B).
-Inputs measured 2026-12-07 11:20: free 23.05 GB (obsmon.prune --dry-run), live chunks 6.90 GB,
-live rate 3.1 GB/day (256-265 MB per 2-h chunk), archive ratio 74.0/256.4 = 0.289 (CRF 30, audio dropped).
-Assumes nothing else on the disk grows or shrinks."""
-FREE0, LIVE0, RATE, RATIO = 23.05, 6.90, 3.1, 74.0 / 256.4
+"""Disk timeline for the monitor folder, 2-h steps, following obs_monitor_script._Api._archive's order:
+(1) delete-oldest: if free < floor, trim whole oldest archive folders (never the newest) until free >= trim target;
+(2) archive if live >= cap, or free < floor (any closed), or free < floor+margin with >= MIN_BATCH closed;
+(3) the boundary records if free >= floor, else it is lost (counted).
+Inputs measured 2026-12-07 11:20: free 23.05 GB, live 6.90 GB, live rate 3.1 GB/day. 1 GB = 1e9 B.
+Assumes nothing else on the disk changes.
+Usage: python3 2026-12-07-disk-timeline.py <archive MB per 2-h chunk> [trim margin GB above floor] [days]"""
+import sys
+
+FREE0, LIVE0, RATE = 23.05, 6.90, 3.1
 FLOOR, MARGIN, CAP, MIN_BATCH = 15.0, 5.0, 20.0, 3.0
 STEP = RATE / 12
+MB = float(sys.argv[1]) if len(sys.argv) > 1 else 74.0
+RATIO = MB / 256.4
+TRIM_MARGIN = float(sys.argv[2]) if len(sys.argv) > 2 else MARGIN
+DAYS = float(sys.argv[3]) if len(sys.argv) > 3 else 400
 
+free, live, archives, t = FREE0, LIVE0, [], 0.0      # archives: list of [GB, hours of recording]
+first_trim, lost, trims, kept_after = None, 0, [], []
+live_h = LIVE0 / RATE * 24
+while t < DAYS:
+    t += 2 / 24
+    if free >= FLOOR:                                 # this boundary records a chunk
+        free -= STEP; live += STEP; live_h += 2
+    else:
+        lost += 1
+    closed, closed_h = live - STEP, live_h - 2
+    if free < FLOOR:
+        removed = 0.0
+        while free < FLOOR + TRIM_MARGIN and len(archives) > 1:
+            gb, h = archives.pop(0); free += gb; removed += h
+        if removed:
+            trims.append(removed / 24)
+            first_trim = first_trim or t
+    if (live >= CAP and closed > 0) or (free < FLOOR and closed > 0) or \
+            (free < FLOOR + MARGIN and closed >= MIN_BATCH):
+        archives.append([closed * RATIO, closed_h])
+        free += closed * (1 - RATIO); live -= closed; live_h -= closed_h
+    if first_trim:
+        kept_after.append((live_h + sum(h for _, h in archives)) / 24)
 
-def sim(mode, days=60):
-    free, live, archives, t, events = FREE0, LIVE0, [], 0.0, []
-    while t < days:
-        t += 2 / 24
-        free -= STEP
-        live += STEP
-        closed = live - STEP                         # the newest chunk is still being written
-        if mode == "delete-chunks":                  # today's pruner: oldest live chunks go at cap/floor
-            while (live > CAP or free < FLOOR) and closed > 0:
-                d = min(STEP, closed)
-                live -= d; closed -= d; free += d
-                if not events:
-                    events.append(("pruner starts deleting oldest chunks", t))
-            continue
-        due = (live >= CAP and closed > 0) or (free < FLOOR and closed > 0) or \
-              (free < FLOOR + MARGIN and closed >= MIN_BATCH)
-        if due:
-            archives.append(closed * RATIO)
-            free += closed * (1 - RATIO); live -= closed
-            if len(archives) == 1:
-                events.append(("first archive run", t))
-        if free < FLOOR:
-            if mode == "archive+stop":
-                events.append(("recording stops at the floor", t)); break
-            while free < FLOOR + MARGIN and len(archives) > 1:
-                free += archives.pop(0)
-                if not any(e[0].startswith("oldest archive") for e in events):
-                    events.append(("oldest archive deleted first time", t))
-    kept_days = (live + sum(archives) / RATIO) / RATE
-    return events, len(archives), kept_days, free
-
-
-import sys
-if len(sys.argv) > 1:                                # archive size in MB per 2-h chunk, e.g. 25.1 for CRF 34
-    RATIO = float(sys.argv[1]) / 256.4
-for mode in ("delete-chunks", "archive+stop", "archive+delete-oldest"):
-    ev, n, kept, free = sim(mode, days=float(sys.argv[2]) if len(sys.argv) > 2 else 60)
-    print("{:22s}".format(mode), "; ".join("{} at day {:.1f}".format(e, t) for e, t in ev),
-          "| archives {} | recordings kept {:.1f} days | free {:.1f} GB".format(n, kept, free))
+print("{:.1f} MB/2h, trim to floor+{:.1f} GB: first trim day {}, history after it {:.0f}-{:.0f} days, "
+      "per trim {:.0f}-{:.0f} days removed, {} trims, boundaries lost {}".format(
+          MB, TRIM_MARGIN, "{:.1f}".format(first_trim) if first_trim else "none",
+          min(kept_after) if kept_after else 0, max(kept_after) if kept_after else 0,
+          min(trims) if trims else 0, max(trims) if trims else 0, len(trims), lost))

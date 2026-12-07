@@ -31,6 +31,10 @@ from obsmon import adhoc, archive, channels, controller, prune  # noqa: E402
 # A stop request file makes the script stop recording, so `stop_monitor_obs.sh` can then close OBS
 # without OBS 26's unconditional "Exit OBS? ... recordings will be shut down" prompt (it has no
 # setting to disable it). While the file exists the controller stays PAUSED (auto-resume held off).
+# Delete-oldest trims archives back to just above the floor, not floor + margin: projected for CRF 38
+# (review/2026-12-07-disk-timeline.py) this holds 90-97 days of history (about 5 days per trim) instead of
+# a 54-96 day sawtooth that drops about 41 days at once.
+TRIM_ABOVE_FLOOR_GB = 0.5
 STOP_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config/obs-monitor")),
                          "obsmon-stop")
 
@@ -93,7 +97,7 @@ class _Api:
             if (s.get("archive_full_policy") == "delete-oldest"
                     and shutil.disk_usage(probe).free < s["floor_gb"] * prune.GB):
                 # trim first, so this boundary still records; never touches the newest/unfinished archive
-                archive.trim_archives(d, (s["floor_gb"] + s["archive_margin_gb"]) * prune.GB, log=_log)
+                archive.trim_archives(d, (s["floor_gb"] + TRIM_ABOVE_FLOOR_GB) * prune.GB, log=_log)
             why = archive.should_archive(d, s["cap_gb"] * prune.GB, s["floor_gb"] * prune.GB,
                                          s["archive_margin_gb"] * prune.GB)
             pending = archive.unfinished_archive(d)
@@ -189,6 +193,9 @@ def script_load(settings):
                             yield_to_adhoc=s["yield_to_adhoc"])
     _state["ctl"] = controller.Controller(_Api(), cfg, enabled=s["enabled"])
     _state["loaded_at"] = time.time()
+    _log("[obsmon] old chunks: {} (crf {}, disk-full policy {}, cap {} GB, floor {} GB, margin {} GB)".format(
+        "ARCHIVE" if s["archive_old"] else "DELETE oldest", s["archive_crf"], s["archive_full_policy"],
+        s["cap_gb"], s["floor_gb"], s["archive_margin_gb"]))
     if os.path.exists(STOP_FILE):           # stale request from a stop that never completed
         try:
             os.remove(STOP_FILE)

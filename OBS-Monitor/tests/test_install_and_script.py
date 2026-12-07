@@ -276,6 +276,8 @@ def test_delete_oldest_policy_trims_before_archiving_and_keeps_recording(tmp_pat
                     archive_full_policy="delete-oldest")
     s.script_load(settings)
     try:
+        logs = []
+        monkeypatch.setattr(s, "_log", logs.append)
         assert s._Api().prune() is True                  # keeps recording at this boundary
         assert not oldest.exists()
         assert (rec / "archive_2026-11-03_0000_to_2026-11-04_0000").is_dir()   # newest archive kept
@@ -316,5 +318,30 @@ def test_stop_policy_does_not_trim(tmp_path, monkeypatch):
     try:
         assert s._Api().prune() is False                 # policy "stop": floor not met -> DISK_LOW
         assert len(list(rec.glob("archive_*"))) == 2
+    finally:
+        s.script_unload()
+
+
+
+def test_load_logs_effective_archive_settings(tmp_path, monkeypatch):
+    fake = FakeObsModule()
+    monkeypatch.setitem(sys.modules, "obspython", fake)
+    epics_stub = types.ModuleType("epics")
+    epics_stub.__version__ = "stub"
+    epics_stub.PV = lambda name, **kw: types.SimpleNamespace(connected=False, disconnect=lambda: None)
+    epics_stub.ca = types.SimpleNamespace(use_initial_context=lambda: None)
+    monkeypatch.setitem(sys.modules, "epics", epics_stub)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    sys.modules.pop("obs_monitor_script", None)
+    import obs_monitor_script as s
+    logs = []
+    monkeypatch.setattr(s, "_log", logs.append)
+    settings = {}
+    s.script_defaults(settings)
+    s.script_load(settings)
+    try:
+        line = [l for l in logs if "old chunks:" in l]
+        assert len(line) == 1 and "crf 30" in line[0] and "delete-oldest" in line[0]
+        assert ("ARCHIVE" in line[0]) == settings["archive_old"]
     finally:
         s.script_unload()

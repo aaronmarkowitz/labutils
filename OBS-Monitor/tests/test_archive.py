@@ -228,3 +228,16 @@ def test_cli_crf_sets_encoder(monkeypatch, tmp_path):
     monkeypatch.setitem(archive.ENCODE, "crf", 30)
     archive.main(["--dir", str(tmp_path), "--crf", "40", "--dry-run"])
     assert archive.ENCODE["crf"] == 40
+
+
+def test_resume_uses_the_folder_crf(mon, monkeypatch):
+    monkeypatch.setitem(archive.ENCODE, "crf", 42)
+    archive.run(str(mon), now=NOW, log=lambda s: None, encoder=lambda s, d: 1)   # fails: folder started at 42
+    monkeypatch.setitem(archive.ENCODE, "crf", 30)                              # setting changed meanwhile
+    seen = []
+
+    def enc(src, dst):
+        seen.append(archive.ENCODE["crf"])
+        return archive.encode(src, dst)
+    m = archive.run(str(mon), now=NOW, log=lambda s: None, encoder=enc)
+    assert m["status"] == "complete" and m["encode"]["crf"] == 42 and set(seen) == {42}
