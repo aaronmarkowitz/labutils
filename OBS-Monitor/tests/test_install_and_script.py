@@ -93,11 +93,24 @@ def test_installer_refuses_everyday_config():
 
 
 @pytest.mark.control
-def test_installer_refuses_overwrite(tmp_path):
+def test_installer_refuses_overwrite(tmp_path, monkeypatch):
+    # fixed geometry: the test must not depend on which windows are open on worker1's screen
+    monkeypatch.setattr(install, "find_windows", lambda: dict(WINDOWS))
+    monkeypatch.setattr(install, "find_monitors", lambda: list(MONITORS))
     install.main(["--root", str(tmp_path), "--record-dir", str(tmp_path / "rec")])
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as e:
         install.main(["--root", str(tmp_path), "--record-dir", str(tmp_path / "rec")])
+    assert "already installed" in str(e.value)
     assert (tmp_path / "rec" / prune.MARKER).exists()
+
+
+@pytest.mark.control
+def test_installer_refuses_when_a_window_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "find_windows", lambda: {"camera": WINDOWS["camera"]})
+    monkeypatch.setattr(install, "find_monitors", lambda: list(MONITORS))
+    with pytest.raises(SystemExit) as e:
+        install.main(["--root", str(tmp_path), "--record-dir", str(tmp_path / "rec")])
+    assert "pump window not found" in str(e.value)
 
 
 # ---------------------------------------------------------------- fake obspython

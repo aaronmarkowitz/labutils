@@ -32,7 +32,7 @@ from obsmon import adhoc, archive, channels, controller, prune  # noqa: E402
 # without OBS 26's unconditional "Exit OBS? ... recordings will be shut down" prompt (it has no
 # setting to disable it). While the file exists the controller stays PAUSED (auto-resume held off).
 # Delete-oldest trims archives back to just above the floor, not floor + margin: projected for CRF 38
-# (review/2026-12-07-disk-timeline.py) this holds 90-97 days of history (about 5 days per trim) instead of
+# (OBS-Monitor/review/2026-12-07-disk-timeline.py) this holds 90-97 days of history (about 5 days per trim) instead of
 # a 54-96 day sawtooth that drops about 41 days at once.
 TRIM_ABOVE_FLOOR_GB = 0.5
 STOP_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config/obs-monitor")),

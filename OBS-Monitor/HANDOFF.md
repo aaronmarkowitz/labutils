@@ -2,7 +2,7 @@
 
 ## §0a Archiver (2026-12-07) — ON since 12:31, CRF 42, delete-oldest (Alma's review answers)
 - Code defaults (200f7a8): archive_old True, archive_crf 42, archive_full_policy delete-oldest; trim to floor+0.5 GB.
-  Answers logged in `../review/LOG.md`. Pages: https://claude.ai/artifact/8btSsBdh9sUPmijmaqARVY (quality,
+  Answers logged in `review/LOG.md`. Pages: https://claude.ai/artifact/8btSsBdh9sUPmijmaqARVY (quality,
   policy) and https://claude.ai/artifact/HUh32ewyoSgHx18HYg8Cu4 (CRF 42 chosen).
 - Monitor restarted 12:31:22 -> 12:31:37 (15 s gap); OBS log line "old chunks: ARCHIVE (crf 42, ...)" confirmed;
   watchdog restarted. The chunk that recorded beside four test encodes: 11756 frames / 5878 s, no lagged frames.
